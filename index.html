@@ -4,80 +4,55 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hano</title>
-  <meta name="claude:search" content="Sandbox prototype of Hano, a two-player hexagonal tile game for one shared screen. Each player holds seven planet tiles that beat each other in a rock-paper-scissors pattern taken from the Fano plane. Tiles are placed face down on a wooden honeycomb board and revealed together; marks show which neighbour beats which. Rules are not enforced.">
 
   <style>
     :root {
-      color-scheme: light dark;
-      --bg:    light-dark(#f6f5f1, #0b0b0b);
-      --ink:   light-dark(#141414, #ecebe6);
-      --muted: light-dark(#6d6b65, #8e8c86);
-      --line:  light-dark(#d8d5cd, #2b2b2b);
-      --wood:  #c9a46c;
-      --tile:  #efede6;
-      --glyph: #1b1a19;
-      --back:  #4a4744;   /* face-down tile */
-      --mark:  #9b2335;   /* selection, beats-marks, threatened tiles */
+      color-scheme: dark;
+      --bg:    #000;
+      --ink:   #ecebe6;
+      --muted: #8e8c86;
+      --line:  #2b2b2b;
+      --gold:  #b8923c;   /* flower-of-life lines        */
+      --gold2: #f2d27a;   /* beats-marks, threatened ring */
+      --stone: #f2f0ea;
+      --glyph: #111;
+      --p0: #d0473a;  --p0tint: #f3b3aa;  --p0back: #7d241b;   /* player 1: red   */
+      --p1: #2fa862;  --p1tint: #aee5c2;  --p1back: #1d6b3c;   /* player 2: green */
     }
-    :root[data-theme=light] { color-scheme: light; }
-    :root[data-theme=dark]  { color-scheme: dark; }
     * { box-sizing: border-box; min-width: 0; }
     body { margin: 0; background: var(--bg); color: var(--ink);
            font: 16px/1.55 Georgia, "Times New Roman", serif; overflow-x: clip; }
     main { max-width: 540px; margin: 0 auto; padding: 24px 16px 56px; }
     button { font: inherit; color: inherit; }
     @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-  </style>
-</head>
 
-<body>
-<main>
-
-  <style>
     h1 { font-weight: normal; font-size: clamp(28px, 6vw, 36px); line-height: 1.05;
-         text-align: center; margin: 0 0 14px; letter-spacing: .02em; }
+         text-align: center; margin: 0 0 14px; letter-spacing: .02em; color: var(--gold2); }
 
-    /* A player's hand: label, then a row of tiles */
+    /* A player's hand: label, then a row of stones */
     .hand { padding: 6px; border: 1px solid transparent; border-radius: 4px; }
-    .hand.drop { border-color: var(--mark); cursor: pointer; }   /* a board tile can be put here */
-    .hand .lbl { color: var(--muted); font-size: 14px; display: block; margin-bottom: 4px; }
-    .hand .row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 48px; }
-    .hand button { width: 44px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; }
-    .hand button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+    .hand.drop { border-color: var(--gold2); cursor: pointer; }   /* a board stone can be put here */
+    .hand .lbl { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .hand .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .hand .row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 52px; }
+    .hand button { width: 52px; height: 52px; padding: 0; border: 0; background: none; cursor: pointer; }
+    .hand button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 50%; }
     .hand svg { display: block; width: 100%; height: 100%; }
 
     #board { display: block; width: 100%; margin: 6px auto; touch-action: manipulation; user-select: none; }
-    .cell, .t { cursor: pointer; }
+    .spot, .t { cursor: pointer; }
     text { font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif;
            text-anchor: middle; dominant-baseline: central; pointer-events: none; fill: var(--glyph); }
 
     #st  { text-align: center; min-height: 52px; margin: 10px 0 4px; }
     #st span { color: var(--muted); font-size: 14px; display: block; }
-  </style>
 
-  <h1>Hano</h1>
-
-  <div class="hand" id="h0"></div>
-  <svg id="board" aria-label="Game board"></svg>
-  <div class="hand" id="h1"></div>
-  <div id="st"></div>
-
-  <style>
     .ctl { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 6px 0 30px; }
     .ctl button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: none;
                   border-radius: 4px; cursor: pointer; font-size: 15px; }
     .ctl button:hover         { border-color: var(--muted); }
     .ctl button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  </style>
 
-  <div class="ctl">
-    <button id="reveal">Reveal</button>
-    <button id="undo">Undo</button>
-    <button id="new">New game</button>
-    <button id="size">Board: 37</button>
-  </div>
-
-  <style>
     .rules summary { list-style: none; display: flex; align-items: center; gap: 16px; cursor: pointer;
                      font-size: 22px; padding: 6px 0; user-select: none; }
     .rules summary::-webkit-details-marker { display: none; }
@@ -88,36 +63,61 @@
     .rules li { margin: 0 0 10px; }
     .rules p  { color: var(--muted); font-size: 14px; }
     #cycle { display: block; width: 220px; max-width: 100%; margin: 4px auto 14px; }
-    #beats { font-size: 15px; margin: 0 0 14px; padding: 0; list-style: none; text-align: center; }
   </style>
+</head>
+
+<body>
+<main>
+
+  <h1>Hano</h1>
+
+  <div class="hand" id="h0"></div>
+  <svg id="board" aria-label="Game board"></svg>
+  <div class="hand" id="h1"></div>
+  <div id="st"></div>
+
+  <div class="ctl">
+    <button id="reveal">Reveal</button>
+    <button id="coin">Flip coin</button>
+    <button id="undo">Undo</button>
+    <button id="new">New game</button>
+    <button id="size">Board: 37</button>
+  </div>
 
   <details class="rules" open>
     <summary>Draft rules</summary>
-    <svg id="cycle" aria-label="The seven tiles in a circle; arrows point from each tile to the three it beats"></svg>
-    <ul id="beats"></ul>
+    <svg id="cycle" aria-label="The seven stones in a circle; arrows point from each stone to the three it beats"></svg>
     <ol>
-      <li><i>Tiles -</i>
+      <li><i>Stones -</i>
         Seven kinds, named after the classical planets, in the cyclic order Sun, Mars, Mercury, Moon,
         Venus, Jupiter, Saturn. Each kind beats the kinds 1, 2 and 4 steps after it and is beaten by
-        the other three. For any two kinds there is exactly one kind that beats both.</li>
+        the other three; the three it beats are printed small on the stone. For any two kinds there
+        is exactly one kind that beats both.</li>
+      <li><i>Board -</i>
+        A flower of life. Stones lie on the junctions, where the circles cross; every junction has up
+        to six neighbours.</li>
       <li><i>Hands -</i>
-        Each player starts with one tile of every kind. Tiles on the board belong to no one.</li>
+        Each player starts with one stone of every kind. Stones on the board belong to no one.</li>
       <li><i>Placing -</i>
-        Both players place one tile face down at the same time, each next to a tile already on the
+        Both players place one stone face down at the same time, each next to a stone already on the
         board. Then both are turned over.</li>
+      <li><i>Conflict -</i>
+        If both players want the same junction and cannot agree, a coin decides.</li>
       <li><i>Capture -</i>
-        A tile with two or more neighbours that beat it is captured and goes to a player's hand to
+        A stone with two or more neighbours that beat it is captured and goes to a player's hand to
         be played again.</li>
       <li><i>End -</i>
-        Whoever runs out of tiles first loses. If no one can place, both lose. If all tiles are
+        Whoever runs out of stones first loses. If no one can place, both lose. If all stones are
         placed, both win.</li>
     </ol>
-    <p>This is a sandbox: nothing is enforced. Click a tile in a hand, then a place on the board; it
-      lands face down and the hand does not show which tile left it (the other player looks away
-      while choosing). <i>Reveal</i> turns all face-down tiles over. To capture, move or take back a
-      tile, click it on the board, then click a hand or another place. A small tooth on a shared edge
-      points from the tile that beats to the tile that is beaten; a red ring marks a tile beaten by
-      two or more neighbours. With a tile selected, dots show the free places next to tiles.</p>
+    <p>This is a sandbox: nothing is enforced. Click a stone in a hand, then a junction; it lands
+      face down in the player's colour and the hand does not show which stone left it (the other
+      player looks away while choosing). <i>Reveal</i> turns all face-down stones over; the stones
+      of the last reveal stay tinted red or green by player. To capture, move or take back a stone,
+      click it on the board, then click a hand or another junction. A small gold tooth between two
+      stones points from the one that beats to the one that is beaten; a dashed gold ring marks a
+      stone beaten by two or more neighbours. With a stone selected, dots show the free junctions
+      next to stones.</p>
   </details>
 
 </main>
@@ -130,12 +130,14 @@
   const NAME  = ['Sun', 'Mars', 'Mercury', 'Moon', 'Venus', 'Jupiter', 'Saturn'];
   const GLYPH = ['☉', '♂', '☿', '☾', '♀', '♃', '♄'].map(g => g + '︎');   // FE0E: text, not emoji
   const beats = (a, b) => [1, 2, 4].includes((b - a + 7) % 7);
+  const beaten = k => [1, 2, 4].map(d => (k + d) % 7);    // the three kinds that k beats
 
-  // Board: hexagon of hex cells with "axial" coordinates (q, r); a cell's key is "q,r".
+  // Junctions of the flower of life form a triangular lattice. They get "axial"
+  // coordinates (q, r); a junction's key is "q,r". Each has up to six neighbours.
   const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
-  const SIZES = [2, 3, 4];                       // board radius -> 19, 37, 61 cells
+  const SIZES = [2, 3, 4];                       // board radius -> 19, 37, 61 junctions
   const key = (q, r) => q + ',' + r;
-  function cellsOf(R) {
+  function spotsOf(R) {
     const out = [];
     for (let r = -R; r <= R; r++)
       for (let q = -R; q <= R; q++)
@@ -147,12 +149,13 @@
     return DIRS.map(([dq, dr]) => key(q + dq, r + dr));
   };
 
-  // A tile: { k: kind, at: 'h0' | 'h1' | cell key, down: face down?, from: hand it was placed from }
-  // While a tile is face down it is still drawn in the hand it came from, so the choice stays hidden.
+  // A stone: { k: kind, at: 'h0' | 'h1' | junction key, down: face down?,
+  //            from: hand it was placed from, last: hand it came from if part of the last reveal }
+  // While a stone is face down it is still drawn in the hand it came from, so the choice stays hidden.
   function fresh(R) {
     const tiles = [];
     for (const h of ['h0', 'h1'])
-      for (let k = 0; k < 7; k++) tiles.push({ k, at: h, down: false, from: h });
+      for (let k = 0; k < 7; k++) tiles.push({ k, at: h, down: false, from: h, last: null });
     return { R, tiles };
   }
   const onBoard = t => t.at[0] !== 'h';
@@ -164,54 +167,68 @@
 <script>
 {
   let S = fresh(3);
-  let sel = null;      // index of the selected tile, or null
+  let sel = null;      // index of the selected stone, or null
   let selVia = null;   // 'hand' or 'board': where it was clicked
   let hist = [];
+  let coin = '';       // result of the last coin flip, shown until the next action
 
   const svg = document.getElementById('board');
   const Q3 = Math.sqrt(3);
-  const centre = k => { const [q, r] = k.split(',').map(Number); return [Q3 * (q + r / 2), 1.5 * r]; };
-  const hex = (x, y, s) => {
-    let p = '';
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI / 3 * i + Math.PI / 6;
-      p += (x + s * Math.cos(a)).toFixed(3) + ',' + (y + s * Math.sin(a)).toFixed(3) + ' ';
-    }
-    return p;
-  };
+  // Neighbouring junctions are 1 apart; the circles of the flower have radius 1.
+  const centre = k => { const [q, r] = k.split(',').map(Number); return [q + r / 2, Q3 / 2 * r]; };
   const push = () => { hist.push(JSON.stringify(S)); };
 
-  function tileSvg(t, x, y, s, faceDown, attrs) {
-    return `<polygon ${attrs} points="${hex(x, y, s)}" fill="var(--${faceDown ? 'back' : 'tile'})" stroke="#0004" stroke-width="${s * .04}"/>` +
-           (faceDown ? '' : `<text x="${x}" y="${y}" font-size="${s * .95}">${GLYPH[t.k]}</text>`);
+  // A stone of radius s at (x, y). Face up: main symbol, and below it, smaller, the three it beats.
+  function stone(t, x, y, s, faceDown, attrs) {
+    const p = t.from === 'h1' ? 'p1' : 'p0';
+    if (faceDown)
+      return `<circle ${attrs} cx="${x}" cy="${y}" r="${s}" fill="var(--${p}back)" stroke="var(--${p})" stroke-width="${s * .1}"/>`;
+    const lp = t.last ? (t.last === 'h1' ? 'p1' : 'p0') : null;
+    let h = `<circle ${attrs} cx="${x}" cy="${y}" r="${s}" fill="var(--${lp ? lp + 'tint' : 'stone'})"` +
+            (lp ? ` stroke="var(--${lp})" stroke-width="${s * .12}"` : '') + '/>';
+    h += `<text x="${x}" y="${y - s * .2}" font-size="${s * 1.05}">${GLYPH[t.k]}</text>`;
+    beaten(t.k).forEach((b, i) => {
+      h += `<text x="${x + (i - 1) * s * .42}" y="${y + s * .52}" font-size="${s * .44}">${GLYPH[b]}</text>`;
+    });
+    return h;
   }
 
   function render() {
-    const R = S.R, cells = cellsOf(R);
-    const at = {};                                   // cell key -> tile index
+    const R = S.R, spots = spotsOf(R);
+    const at = {};                                   // junction key -> stone index
     S.tiles.forEach((t, i) => { if (onBoard(t)) at[t.at] = i; });
-    const up = k => (k in at && !S.tiles[at[k]].down) ? S.tiles[at[k]] : null;   // face-up tile on k
+    const up = k => (k in at && !S.tiles[at[k]].down) ? S.tiles[at[k]] : null;   // face-up stone on k
 
-    const w = Q3 * (2 * R + 1) + .4, hgt = 3 * R + 2 + .4;
-    svg.setAttribute('viewBox', `${-w / 2} ${-hgt / 2} ${w} ${hgt}`);
+    const V = R + .55;
+    svg.setAttribute('viewBox', `${-V} ${-V} ${2 * V} ${2 * V}`);
     const anyOnBoard = Object.keys(at).length > 0;
-    let h = '';
 
-    // Cells
-    for (const [q, r] of cells) {
+    // Flower of life: circles of radius 1 around every junction (and one ring beyond),
+    // cut off by the outer circle through the six corner junctions.
+    let h = `<defs><clipPath id="rim"><circle r="${R + .01}"/></clipPath></defs>` +
+            `<g clip-path="url(#rim)" fill="none" stroke="var(--gold)" stroke-width=".022">`;
+    for (const [q, r] of spotsOf(R + 1)) {
+      const [x, y] = centre(key(q, r));
+      h += `<circle cx="${x.toFixed(3)}" cy="${y.toFixed(3)}" r="1"/>`;
+    }
+    h += `</g><circle r="${R}" fill="none" stroke="var(--gold)" stroke-width=".04"/>`;
+
+    // Junctions
+    for (const [q, r] of spots) {
       const k = key(q, r), [x, y] = centre(k);
-      h += `<polygon class="cell" data-c="${k}" points="${hex(x, y, 1)}" fill="var(--wood)" stroke="var(--bg)" stroke-width=".07"/>`;
+      h += `<circle class="spot" data-c="${k}" cx="${x}" cy="${y}" r=".46" fill="transparent"/>`;
       if (sel !== null && !(k in at) && (!anyOnBoard || neighbours(k).some(n => n in at)))
-        h += `<circle cx="${x}" cy="${y}" r=".13" fill="#0003" pointer-events="none"/>`;
+        h += `<circle cx="${x}" cy="${y}" r=".09" fill="var(--gold2)" pointer-events="none"/>`;
     }
 
-    // Tiles
+    // Stones
+    const SR = .41;
     for (const k in at) {
       const t = S.tiles[at[k]], [x, y] = centre(k);
-      h += tileSvg(t, x, y, .9, t.down, `class="t" data-c="${k}"`);
+      h += stone(t, x, y, SR, t.down, `class="t" data-c="${k}"`);
     }
 
-    // Beats-marks: a tooth on the shared edge, pointing from the winner into the loser.
+    // Beats-marks: a tooth between two stones, pointing from the winner to the loser.
     // Threatened: beaten by two or more neighbours.
     for (const k in at) {
       const t = up(k);
@@ -224,20 +241,20 @@
         if (beats(o.k, t.k)) beatenBy++;
         if (beats(t.k, o.k)) {
           const [x2, y2] = centre(n);
-          const ux = (x2 - x) / Q3, uy = (y2 - y) / Q3;          // unit vector winner -> loser
+          const ux = x2 - x, uy = y2 - y;                        // unit vector winner -> loser
           const mx = (x + x2) / 2, my = (y + y2) / 2;
-          const bx = mx - ux * .14, by = my - uy * .14;
-          h += `<path d="M${bx - uy * .2} ${by + ux * .2} L${mx + ux * .2} ${my + uy * .2} L${bx + uy * .2} ${by - ux * .2}Z" fill="var(--mark)" pointer-events="none"/>`;
+          const bx = mx - ux * .08, by = my - uy * .08;
+          h += `<path d="M${bx - uy * .1} ${by + ux * .1} L${mx + ux * .09} ${my + uy * .09} L${bx + uy * .1} ${by - ux * .1}Z" fill="var(--gold2)" stroke="#000" stroke-width=".015" pointer-events="none"/>`;
         }
       }
       if (beatenBy >= 2)
-        h += `<circle cx="${x}" cy="${y}" r=".5" fill="none" stroke="var(--mark)" stroke-width=".06" pointer-events="none"/>`;
+        h += `<circle cx="${x}" cy="${y}" r="${SR + .05}" fill="none" stroke="var(--gold2)" stroke-width=".045" stroke-dasharray=".1 .07" pointer-events="none"/>`;
     }
 
-    // Selected tile on the board
+    // Selected stone on the board
     if (sel !== null && selVia === 'board') {
       const [x, y] = centre(S.tiles[sel].at);
-      h += `<polygon points="${hex(x, y, .9)}" fill="none" stroke="var(--mark)" stroke-width=".1" pointer-events="none"/>`;
+      h += `<circle cx="${x}" cy="${y}" r="${SR + .05}" fill="none" stroke="#fff" stroke-width=".06" pointer-events="none"/>`;
     }
     svg.innerHTML = h;
 
@@ -246,12 +263,13 @@
       const el = document.getElementById(hd);
       const mine = S.tiles.map((t, i) => [t, i]).filter(([t]) => inHand(t, hd));
       el.classList.toggle('drop', sel !== null && selVia === 'board');
-      let s = `<span class="lbl">Player ${p + 1} · ${mine.length} tile${mine.length === 1 ? '' : 's'}</span><div class="row">`;
+      let s = `<span class="lbl"><span class="dot" style="background:var(--p${p})"></span>` +
+              `Player ${p + 1} · ${mine.length} stone${mine.length === 1 ? '' : 's'}</span><div class="row">`;
       for (const [t, i] of mine) {
         const on = sel === i && selVia === 'hand';
-        s += `<button data-t="${i}" aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1 -1.1 2 2.2">` +
-             tileSvg(t, 0, 0, 1, false, '') +
-             (on ? `<polygon points="${hex(0, 0, .95)}" fill="none" stroke="var(--mark)" stroke-width=".12"/>` : '') +
+        s += `<button data-t="${i}" aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1.12 -1.12 2.24 2.24">` +
+             stone({ k: t.k, last: null }, 0, 0, .95, false, '') +
+             (on ? `<circle r="1.03" fill="none" stroke="var(--p${p})" stroke-width=".14"/>` : '') +
              `</svg></button>`;
       }
       el.innerHTML = s + '</div>';
@@ -260,28 +278,31 @@
     // Status
     const down = S.tiles.filter(t => t.down).length;
     let s;
-    if (sel !== null && !(selVia === 'board' && S.tiles[sel].down)) {
+    if (coin) {
+      s = coin;
+    } else if (sel !== null && !(selVia === 'board' && S.tiles[sel].down)) {
       const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
       s = `${GLYPH[k]} ${NAME[k]}<span>beats ${list(j => beats(k, j))} · beaten by ${list(j => beats(j, k))}</span>`;
     } else if (sel !== null) {
-      s = 'Face-down tile<span>click a place or a hand to move it</span>';
+      s = 'Face-down stone<span>click a junction or a hand to move it</span>';
     } else {
-      s = down ? `${down} tile${down === 1 ? '' : 's'} face down<span>Reveal turns them over</span>`
-               : 'Choose a tile, then a place';
+      s = down ? `${down} stone${down === 1 ? '' : 's'} face down<span>Reveal turns them over</span>`
+               : 'Choose a stone, then a junction';
     }
     document.getElementById('st').innerHTML = s;
+    coin = '';
   }
 
-  // Board clicks: place / move the selected tile, or select a tile lying there
+  // Board clicks: place / move the selected stone, or select a stone lying there
   svg.addEventListener('click', e => {
     const el = e.target.closest('[data-c]');
     if (!el) return;
     const k = el.dataset.c;
     const there = S.tiles.findIndex(t => t.at === k);
-    if (there >= 0) {                                 // occupied: select (or deselect) that tile
+    if (there >= 0) {                                 // occupied: select (or deselect) that stone
       if (sel === there && selVia === 'board') sel = null;
       else { sel = there; selVia = 'board'; }
-    } else if (sel !== null) {                        // free: put the selected tile here
+    } else if (sel !== null) {                        // free: put the selected stone here
       push();
       const t = S.tiles[sel];
       if (!onBoard(t)) { t.from = t.at; t.down = true; }   // from a hand: face down
@@ -291,13 +312,13 @@
     render();
   });
 
-  // Hand clicks: select a tile, or drop the selected board tile into this hand
+  // Hand clicks: select a stone, or drop the selected board stone into this hand
   for (const hd of ['h0', 'h1']) {
     document.getElementById(hd).addEventListener('click', e => {
       if (sel !== null && selVia === 'board') {
         push();
         const t = S.tiles[sel];
-        t.at = hd; t.down = false; t.from = hd;
+        t.at = hd; t.down = false; t.from = hd; t.last = null;
         sel = null;
       } else {
         const b = e.target.closest('[data-t]');
@@ -313,22 +334,28 @@
   document.getElementById('reveal').onclick = () => {
     if (!S.tiles.some(t => t.down)) return;
     push();
-    for (const t of S.tiles) if (t.down) { t.down = false; t.from = null; }
+    for (const t of S.tiles) t.last = null;           // only the newest reveal stays coloured
+    for (const t of S.tiles) if (t.down) { t.down = false; t.last = t.from; }
     sel = null;
+    render();
+  };
+  document.getElementById('coin').onclick = () => {
+    const p = Math.random() < .5 ? 0 : 1;
+    coin = `Coin: <b style="font-weight:normal;color:var(--p${p})">Player ${p + 1}</b><span>${p ? 'green' : 'red'} decides</span>`;
     render();
   };
   document.getElementById('undo').onclick = () => {
     if (!hist.length) return;
     S = JSON.parse(hist.pop());
     sel = null;
-    document.getElementById('size').textContent = 'Board: ' + cellsOf(S.R).length;
+    document.getElementById('size').textContent = 'Board: ' + spotsOf(S.R).length;
     render();
   };
   const restart = R => {
     push();
     S = fresh(R);
     sel = null;
-    document.getElementById('size').textContent = 'Board: ' + cellsOf(R).length;
+    document.getElementById('size').textContent = 'Board: ' + spotsOf(R).length;
     render();
   };
   document.getElementById('new').onclick  = () => restart(S.R);
@@ -340,18 +367,16 @@
     c.setAttribute('viewBox', '-1.35 -1.35 2.7 2.7');
     const P = k => { const a = 2 * Math.PI * k / 7 - Math.PI / 2; return [Math.cos(a), Math.sin(a)]; };
     let h = '<defs><marker id="ah" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto">' +
-            '<path d="M0 0L6 3L0 6Z" fill="var(--muted)"/></marker></defs>';
+            '<path d="M0 0L6 3L0 6Z" fill="var(--gold)"/></marker></defs>';
     for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) if (beats(a, b)) {
       const [x1, y1] = P(a), [x2, y2] = P(b), d = Math.hypot(x2 - x1, y2 - y1), g = .23 / d;
-      h += `<line x1="${x1 + (x2 - x1) * g}" y1="${y1 + (y2 - y1) * g}" x2="${x2 - (x2 - x1) * g}" y2="${y2 - (y2 - y1) * g}" stroke="var(--muted)" stroke-width=".018" marker-end="url(#ah)"/>`;
+      h += `<line x1="${x1 + (x2 - x1) * g}" y1="${y1 + (y2 - y1) * g}" x2="${x2 - (x2 - x1) * g}" y2="${y2 - (y2 - y1) * g}" stroke="var(--gold)" stroke-width=".018" marker-end="url(#ah)"/>`;
     }
     for (let k = 0; k < 7; k++) {
       const [x, y] = P(k);
-      h += `<circle cx="${x}" cy="${y}" r=".2" fill="var(--tile)" stroke="#0004" stroke-width=".015"/><text x="${x}" y="${y}" font-size=".26">${GLYPH[k]}</text>`;
+      h += `<circle cx="${x}" cy="${y}" r=".2" fill="var(--stone)"/><text x="${x}" y="${y}" font-size=".26">${GLYPH[k]}</text>`;
     }
     c.innerHTML = h;
-    document.getElementById('beats').innerHTML = NAME.map((n, a) =>
-      `<li>${GLYPH[a]} ${n} beats ${[1, 2, 4].map(d => GLYPH[(a + d) % 7]).join(' ')}</li>`).join('');
   }
 
   render();
