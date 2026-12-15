@@ -109,8 +109,8 @@
         either may lay first, and the other sees where the stone lies but not what it is. When both
         stones lie on different junctions, they are turned over together.</li>
       <li><i>Placing -</i>
-        A stone must touch a face-up stone on the board (on an empty board it may go anywhere). It
-        may not go where three or more face-up stones beat it.</li>
+        A stone must touch a face-up stone on the board; on an empty board it must go on the middle
+        junction or next to it. It may not go where three or more face-up stones beat it.</li>
       <li><i>Same junction -</i>
         A player may lay on the junction where the other player's face-down stone lies. Then neither
         gets it: both take their stones back, unseen, and lay again, unless one of them calls the
@@ -136,7 +136,7 @@
       tinted by player, on the board and, for captured stones, in the hand, also when the hand is
       hidden; a dashed ring shows where a stone was captured and by whom. A small gold tooth between
       two stones points from the one that beats to the one that is beaten.</p>
-    <p>Against the bot: the bot plays green. It lays first in each round, so its junction shows
+    <p>Against the bot: the bot plays the upper hand, in red. It lays first in each round, so its junction shows
       before you choose; it claims every stone it can capture and never calls the coin. It knows
       your hand, as an attentive player could work it out from what has been played and captured.
       It searches about 0.7 seconds per stone with random play-outs.</p>
@@ -174,6 +174,8 @@
     const [q, r] = j.split(',').map(Number);
     return DIRS.map(([dq, dr]) => key(q + dq, r + dr));
   };
+  // On an empty board a stone must go on the middle junction or next to it.
+  const START = new Set(['0,0', ...neighbours('0,0')]);
 
   // State
   //   tiles:     every stone: { k: kind, at: 'h0' | 'h1' | junction, down: face down?,
@@ -204,7 +206,7 @@
   }
 
   const handOf = (S, p) => S.tiles.filter(t => t.at === 'h' + p);
-  const NAMES = ['Player 1', 'Player 2'];   // the page renames Player 2 to "Bot" when the bot plays
+  const NAMES = ['Player 1', 'Player 2'];   // against the bot the page uses 'Bot' (upper hand) and 'Player'
   const P = p => NAMES[p];
   const coin = () => (Math.random() < .5 ? 0 : 1);
 
@@ -230,7 +232,8 @@
     }
     const up = faceUp(S);
     const near = neighbours(j).filter(n => up[n]);
-    if (Object.keys(up).length && !near.length) return 'A stone must touch a face-up stone.';
+    if (!Object.keys(up).length) { if (!START.has(j)) return 'The first stones go on the middle junction or next to it.'; }
+    else if (!near.length) return 'A stone must touch a face-up stone.';
     if (near.filter(n => beats(up[n].k, k)).length >= SAFE) return 'It could be captured right away.';
     return res;
   }
@@ -392,7 +395,7 @@
     for (const j of spotsOf(S.R)) {
       if (taken.has(j)) continue;
       const near = neighbours(j).filter(n => up[n]);
-      if (!empty && !near.length) continue;
+      if (empty ? !START.has(j) : !near.length) continue;
       for (const [k, i] of kinds)
         if (near.filter(n => beats(up[n].k, k)).length < SAFE) out.push([i, j]);
     }
@@ -470,26 +473,27 @@
   const col = (p, txt) => `<b style="font-weight:normal;color:var(--p${p})">${txt}</b>`;
   const colour = text => [0, 1].reduce((t, p) => t.split(NAMES[p]).join(col(p, NAMES[p])), text);
   // May player p open their hand now?
-  let botOn = false;   // Player 2 is the bot
+  let botOn = false;   // the upper hand (player index 0) is the bot
+  const BP = 0;
   let thinking = false;
-  const mayOpen = p => !(botOn && p === 1) &&
+  const mayOpen = p => !(botOn && p === BP) &&
     ((S.phase === 'place' && !S.picks[p]) || (S.phase === 'claim' && S.claims[p] === null));
 
   // The bot acts whenever it has something to do. It lays first in each round (its junction
   // shows, its stone does not), claims everything it can, and never calls the coin.
   function botStep() {
     if (!botOn || thinking || S.phase === 'over') return;
-    if (S.phase === 'claim' && S.claims[1] === null) {
-      claim(S, 1, S.cand.filter(c => c.by.includes(1)).map(c => c.i));
+    if (S.phase === 'claim' && S.claims[BP] === null) {
+      claim(S, BP, S.cand.filter(c => c.by.includes(BP)).map(c => c.i));
       render();
       return;
     }
-    if (S.phase === 'place' && !S.picks[1]) {
+    if (S.phase === 'place' && !S.picks[BP]) {
       thinking = true;
       setTimeout(() => {
-        const m = botChoose(S, 1);
+        const m = botChoose(S, BP);
         thinking = false;
-        if (m) lay(S, 1, m[0], m[1]);
+        if (m) lay(S, BP, m[0], m[1]);
         else end(S, 'Both lose. Bot has no legal placement.', 'none');
         render();
       }, 30);
@@ -649,7 +653,7 @@
       s = `${n} stone${n === 1 ? '' : 's'} claimed by both<span>leave ${n === 1 ? 'it' : 'them'} on the board, or call the coin</span>`;
       act = `<button data-a="contestLeave">Leave on the board</button><button data-a="contestCoin">Call the coin</button>`;
     } else {
-      const who = [0, 1].filter(p => mayOpen(p) || (botOn && p === 1 && !S.picks[1]));
+      const who = [0, 1].filter(p => mayOpen(p) || (botOn && p === BP && !S.picks[BP]));
       s = who.map(p => col(p, P(p))).join(' and ') + (who.length === 2 ? ' choose' : ' chooses');
       if (sel !== null) {
         const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
@@ -739,7 +743,8 @@
   document.getElementById('mode').onclick = () => {
     if (thinking) return;
     botOn = !botOn;
-    NAMES[1] = botOn ? 'Bot' : 'Player 2';
+    NAMES[0] = botOn ? 'Bot' : 'Player 1';
+    NAMES[1] = botOn ? 'Player' : 'Player 2';
     document.getElementById('mode').textContent = 'Opponent: ' + (botOn ? 'bot' : 'human');
     hist = [];
     restart(S.R);
