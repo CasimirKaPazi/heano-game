@@ -35,8 +35,8 @@
     .hand { padding: 6px; }
     .hand.may { cursor: pointer; }                /* hidden hand that may be opened now */
     .hand:not(.may) button:not([data-t]) { cursor: default; }
-    .hand .lbl i { margin-left: auto; }
     .hand .lbl { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .hand .lbl i { margin-left: auto; }
     .hand .dot { width: 12px; height: 12px; border-radius: 50%; }
     .hand .gem { width: 11px; height: 16px; }
     .hand .row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 52px; }
@@ -101,7 +101,7 @@
         A flower of life. Stones lie on the junctions; two junctions joined by a leaf are neighbours.</li>
       <li><i>Hands -</i>
         Each player starts with one stone of every kind and keeps the hand hidden from the other.
-        Stones on the board belong to no one. Player 2 starts with the gemstone.</li>
+        Stones on the board belong to no one.</li>
       <li><i>Round -</i>
         Each player lays one stone from their hand face down on a free junction. There are no
         turns: either may lay first, and the other sees where the stone lies but not what it is.
@@ -109,16 +109,15 @@
       <li><i>Placing -</i>
         A stone must touch a face-up stone on the board (on an empty board it may go anywhere). It
         may not go where two or more face-up stones beat it.</li>
-      <li><i>Conflict -</i>
-        The two stones of a round may not lie on the same junction, and may not both touch the same
-        face-up stone. A player may still claim such a junction. Then the gemstone decides: the
-        stone of the player holding it lies there, or stays where it lies. The other player takes
-        their stone back, receives the gemstone and chooses again, stone and junction, this time
-        without conflict.</li>
       <li><i>Capture -</i>
         After both stones are turned over, every stone beaten by two or more neighbours is captured,
         all at once. It goes to the hand of the player whose new stone is one of those neighbours,
         to be played again.</li>
+      <li><i>Gemstone -</i>
+        When both new stones beat the same captured stone, the gemstone decides. Its holder takes the
+        first such stone, the other player the second, and so on; with two of them, the holder
+        chooses which one to take. The gemstone changes hands after every round. Player 2 holds it
+        in the first round.</li>
       <li><i>End -</i>
         After the captures: a player with no stones left loses if the other still has stones. If
         both placed their last stones in the same round, both win. If a player has no legal
@@ -126,10 +125,11 @@
     </ol>
     <p>On one screen: both hands are hidden. A player clicks their hand to open it while the other
       looks away, picks a stone and then a junction; the stone lands face down in the player's
-      colour and the hand closes. Dots mark where the selected stone may go, small rings where it
-      may go only by conflict. The stones of the last round are tinted by player; a dashed ring
-      shows where a stone was captured and by whom. A small gold tooth between two stones points
-      from the one that beats to the one that is beaten.</p>
+      colour and the hand closes. Dots mark where the selected stone may go. When the gemstone
+      holder has to choose between two captured stones, those stones are ringed; click one.
+      The stones of the last round are tinted by player; a dashed ring shows where a stone was
+      captured and by whom. A small gold tooth between two stones points from the one that beats
+      to the one that is beaten.</p>
   </details>
 
 </main>
@@ -145,7 +145,7 @@
   const beaten = k => [1, 2, 4].map(d => (k + d) % 7);    // the three kinds that k beats
 
   const CAPTURE = 2;   // a stone beaten by this many neighbours is captured
-  const SAFE    = 2;   // a stone may not be placed where this many stones on the board beat it
+  const SAFE    = 2;   // a stone may not be placed where this many face-up stones beat it
                        // (1 = it may not be placed next to any stone that beats it)
 
   // Junctions of the flower of life form a triangular lattice. They get "axial"
@@ -166,24 +166,28 @@
   };
 
   // State
-  //   tiles:  every stone: { k: kind, at: 'h0' | 'h1' | junction, down: face down?, own: who laid it face down, last: player who placed it last round }
-  //   gem:    who holds the gemstone (0 or 1)
-  //   phase:  'choose' (each player lays one stone face down, in any order),
-  //           'redo'   (after a conflict: the player in `turn` chooses again), 'over'
-  //   turn:   in 'redo', who has to choose again
-  //   picks:  each player's choice this round: { i: index into tiles, j: junction } or null
-  //   tried:  after a conflict, the junction the losing player had chosen
-  //   ghosts: captures of the last round: { k, at, by }
-  //   note:   what happened last
-  //   over:   null while playing, then the result text
+  //   tiles:     every stone: { k: kind, at: 'h0' | 'h1' | junction, down: face down?,
+  //                             own: who laid it face down, last: who placed it last round }
+  //   gem:       who holds the gemstone this round (0 or 1)
+  //   round:     round number
+  //   phase:     'place' (each player lays one stone face down, in any order),
+  //              'pick'  (the stones are turned over; `picker` chooses one of the contested captures), 'over'
+  //   picks:     each player's stone this round: { i: index into tiles, j: junction } or null
+  //   contested: stones captured by both new stones, not yet given to a player (indices into tiles)
+  //   picker:    who gets the next contested stone
+  //   ghosts:    captures of the last round: { k, at, by }
+  //   note:      what happened last
+  //   over:      null while playing, then the result text
   function fresh(R) {
     const tiles = [];
     for (const p of [0, 1])
-      for (let k = 0; k < 7; k++) tiles.push({ k, at: 'h' + p, down: false, last: null });
-    return { R, tiles, gem: 1, phase: 'choose', turn: 0, picks: [null, null], tried: null, ghosts: [], note: '', over: null };
+      for (let k = 0; k < 7; k++) tiles.push({ k, at: 'h' + p, down: false, own: null, last: null });
+    return { R, tiles, gem: 1, round: 1, phase: 'place', picks: [null, null], contested: [], picker: null,
+             ghosts: [], note: '', over: null };
   }
 
   const handOf = (S, p) => S.tiles.filter(t => t.at === 'h' + p);
+  const P = p => `Player ${p + 1}`;
 
   // Face-up stones on the board: junction -> stone.
   function faceUp(S) {
@@ -192,103 +196,99 @@
     return up;
   }
 
-  // Two junctions conflict if they are the same or both touch the same face-up stone.
-  function conflict(S, j1, j2) {
-    if (j1 === j2) return true;
-    const up = faceUp(S), n2 = new Set(neighbours(j2));
-    return neighbours(j1).some(n => n2.has(n) && up[n]);
-  }
-
-  // May player p put a stone of kind k on junction j?
-  //   ''         yes
-  //   'contest'  yes, but it conflicts with the other player's face-down stone: the gemstone decides
-  //   otherwise  the reason why not
-  function check(S, p, k, j) {
-    const up = faceUp(S), o = S.picks[1 - p];
-    if (up[j]) return 'This junction is taken.';
+  // Why a stone of kind k may not go on junction j ('' if it may).
+  // Face-down stones only take up their junction; the rest is judged on face-up stones.
+  function illegal(S, k, j) {
+    if (S.tiles.some(t => t.at === j)) return 'This junction is taken.';
+    const up = faceUp(S);
     const near = neighbours(j).filter(n => up[n]);
-    if (Object.keys(up).length && !near.length) return 'A stone must touch a stone on the board.';
+    if (Object.keys(up).length && !near.length) return 'A stone must touch a face-up stone.';
     if (near.filter(n => beats(up[n].k, k)).length >= SAFE) return 'It would be captured right away.';
-    if (o && conflict(S, j, o.j)) return S.phase === 'redo' ? 'That conflicts with the other stone.' : 'contest';
     return '';
   }
 
   function canPlace(S, p) {
     const kinds = [...new Set(handOf(S, p).map(t => t.k))];
-    return spotsOf(S.R).some(j => kinds.some(k => ['', 'contest'].includes(check(S, p, k, j))));
+    return spotsOf(S.R).some(j => kinds.some(k => !illegal(S, k, j)));
   }
 
-  const P = p => `Player ${p + 1}`;
+  function end(S, text) { S.phase = 'over'; S.over = text; }
 
-  // Player p puts stone i face down on junction j.
-  function choose(S, p, i, j) {
-    const other = 1 - p, o = S.picks[other];
-    const lay = () => { const t = S.tiles[i]; t.at = j; t.down = true; t.own = p; S.picks[p] = { i, j }; };
-
-    if (S.phase === 'choose' && o && conflict(S, j, o.j)) {
-      // Conflict: the gemstone holder's stone lies. The other takes theirs back and chooses again.
-      const holder = S.gem, loser = 1 - holder;
-      if (holder === p) {
-        const t = S.tiles[o.i];
-        S.tried = t.at;
-        t.at = 'h' + other; t.down = false;
-        S.picks[other] = null;
-        lay();
-      } else {
-        S.tried = j;
-      }
-      S.gem = loser;
-      S.phase = 'redo';
-      S.turn = loser;
-      S.ghosts = [];
-      S.note = `Conflict. ${P(holder)}'s stone lies; ${P(loser)} receives the gemstone and chooses again.`;
-      if (!canPlace(S, loser)) end(S, `Both lose. ${P(loser)} has no placement without conflict.`);
-      return;
-    }
-    lay();
-    if (S.picks[other]) reveal(S);
+  // Player p lays stone i face down on junction j.
+  function lay(S, p, i, j) {
+    const t = S.tiles[i];
+    t.at = j; t.down = true; t.own = p;
+    S.picks[p] = { i, j };
+    if (S.picks[1 - p]) reveal(S);
+    else if (!canPlace(S, 1 - p)) end(S, `Both lose. ${P(1 - p)} has no legal placement.`);
   }
 
-  // Both stones are placed and turned over; then captures; then the end conditions.
+  function capture(S, t, p) {
+    S.ghosts.push({ k: t.k, at: t.at, by: p });
+    t.at = 'h' + p;
+    t.last = null;
+  }
+
+  // Both stones are turned over. Every stone beaten by CAPTURE or more neighbours is captured,
+  // all at once. Each captured stone has at least one new stone among its beaters (before the
+  // round no stone was beaten twice, and nothing may be placed where it is). If only one new
+  // stone is among them, its player takes the stone; if both are, the stone is contested.
   function reveal(S) {
     for (const t of S.tiles) t.last = null;
-    const placed = [];
-    for (const p of [0, 1]) {
+    const placed = [0, 1].map(p => {
       const t = S.tiles[S.picks[p].i];
-      t.at = S.picks[p].j;
-      t.down = false;
-      t.last = p;
-      placed.push(t);
-    }
+      t.down = false; t.last = p;
+      return t;
+    });
 
-    // Every stone beaten by CAPTURE or more neighbours goes, all at once. It goes to the player
-    // whose new stone is among the beating neighbours. Since the two new stones never touch the
-    // same stone, that player is unique.
-    const up = faceUp(S), taken = [];
+    const up = faceUp(S), caps = [];
     for (const j in up) {
       const t = up[j];
       const by = neighbours(j).filter(n => up[n] && beats(up[n].k, t.k)).map(n => up[n]);
       if (by.length < CAPTURE) continue;
-      const cap = by.find(o => placed.includes(o));
-      if (cap) taken.push([t, cap.last]);
+      caps.push([t, [0, 1].filter(p => by.includes(placed[p]))]);
     }
     S.ghosts = [];
-    for (const [t, p] of taken) {
-      S.ghosts.push({ k: t.k, at: t.at, by: p });
-      t.at = 'h' + p;
-      t.last = null;
+    S.contested = [];
+    for (const [t, owners] of caps) {
+      if (owners.length === 1) capture(S, t, owners[0]);
+      else if (owners.length === 2) S.contested.push(S.tiles.indexOf(t));
     }
-    S.note = taken.length
+    S.picks = [null, null];
+    S.picker = S.gem;
+    settle(S);
+  }
+
+  // Hand out the contested stones, alternating, the gemstone holder first.
+  // The last one needs no choice; before that, the picker chooses.
+  function settle(S) {
+    if (S.contested.length === 1) {
+      capture(S, S.tiles[S.contested[0]], S.picker);
+      S.contested = [];
+      S.picker = 1 - S.picker;
+    }
+    if (S.contested.length) { S.phase = 'pick'; return; }
+    finish(S);
+  }
+
+  // The picker takes contested stone i.
+  function pick(S, i) {
+    capture(S, S.tiles[i], S.picker);
+    S.contested = S.contested.filter(x => x !== i);
+    S.picker = 1 - S.picker;
+    settle(S);
+  }
+
+  function finish(S) {
+    S.note = S.ghosts.length
       ? [0, 1].map(p => {
-          const ks = taken.filter(x => x[1] === p).map(x => GLYPH[x[0].k] + ' ' + NAME[x[0].k]);
+          const ks = S.ghosts.filter(g => g.by === p).map(g => GLYPH[g.k] + ' ' + NAME[g.k]);
           return ks.length ? `${P(p)} captured ${ks.join(', ')}.` : '';
         }).filter(Boolean).join(' ')
       : 'No capture.';
-
-    S.picks = [null, null];
-    S.tried = null;
-    S.phase = 'choose';
-    S.turn = 0;
+    S.gem = 1 - S.gem;
+    S.round++;
+    S.phase = 'place';
 
     const n0 = handOf(S, 0).length, n1 = handOf(S, 1).length;
     if (!n0 && !n1) end(S, 'Both win. All stones are placed.');
@@ -299,8 +299,6 @@
       if (stuck.length) end(S, `Both lose. ${stuck.length === 2 ? 'No one' : P(stuck[0])} can${stuck.length === 2 ? '' : 'not'} place.`);
     }
   }
-
-  function end(S, text) { S.phase = 'over'; S.over = text; }
 </script>
 
 
@@ -318,10 +316,10 @@
   // Neighbouring junctions are 1 apart; the circles of the flower have radius 1.
   const centre = j => { const [q, r] = j.split(',').map(Number); return [q + r / 2, Q3 / 2 * r]; };
   const push = () => { hist.push(JSON.stringify(S)); };
-  // May player p open their hand now?
-  const mayChoose = p => S.phase === 'choose' ? !S.picks[p] : S.phase === 'redo' && S.turn === p;
   const col = (p, txt) => `<b style="font-weight:normal;color:var(--p${p})">${txt}</b>`;
   const colour = text => text.replace(/Player ([12])/g, (m, n) => col(n - 1, m));
+  const mayChoose = p => S.phase === 'place' && !S.picks[p];   // may player p open their hand now?
+  const gemSvg = `<svg class="gem" viewBox="-.45 -.65 .9 1.3" aria-label="holds the gemstone"><title>Gemstone</title><path d="M0 -.62L.42 0L0 .62L-.42 0Z" fill="var(--blue)"/></svg>`;
 
   // A stone of radius s at (x, y). Face up: main symbol, and below it, smaller, the three it beats.
   // tint: player whose colour it carries (last round), or null. Face down: the back, in that colour.
@@ -359,24 +357,16 @@
     for (const j of spots) {
       const [x, y] = centre(j);
       h += `<circle class="spot" data-c="${j}" cx="${x}" cy="${y}" r=".46" fill="transparent"/>`;
-      if (sel === null) continue;
-      const c = check(S, view, S.tiles[sel].k, j);     // dot: free to go; ring: possible, but a conflict
-      if (c === '')
+      if (sel !== null && !illegal(S, S.tiles[sel].k, j))
         h += `<circle class="ok" cx="${x}" cy="${y}" r=".09" fill="var(--gold2)" pointer-events="none"/>`;
-      else if (c === 'contest' && !S.tiles.some(t => t.at === j))
-        h += `<circle class="ok" cx="${x}" cy="${y}" r=".1" fill="none" stroke="var(--gold2)" stroke-width=".03" pointer-events="none"/>`;
     }
 
     // Captures of the last round: dashed ring in the capturing player's colour
     for (const g of S.ghosts) {
+      if (S.tiles.some(t => t.at === g.at)) continue;   // already covered by a new stone
       const [x, y] = centre(g.at);
       h += `<circle cx="${x}" cy="${y}" r=".3" fill="#000" stroke="var(--p${g.by})" stroke-width=".04" stroke-dasharray=".09 .06" pointer-events="none"/>` +
            `<text x="${x}" y="${y}" font-size=".3" style="fill:var(--p${g.by})">${GLYPH[g.k]}</text>`;
-    }
-    // After a conflict: where the other player had wanted to go
-    if (S.tried && !S.tiles.some(t => t.at === S.tried)) {
-      const [x, y] = centre(S.tried);
-      h += `<circle cx="${x}" cy="${y}" r=".3" fill="none" stroke="var(--p${S.turn})" stroke-width=".04" pointer-events="none"/>`;
     }
 
     // Stones
@@ -399,6 +389,14 @@
         h += `<path d="M${bx - uy * .1} ${by + ux * .1} L${mx + ux * .09} ${my + uy * .09} L${bx + uy * .1} ${by - ux * .1}Z" fill="var(--gold2)" stroke="#000" stroke-width=".015" pointer-events="none"/>`;
       }
     }
+
+    // Contested captures waiting for the picker: ring in the picker's colour
+    if (S.phase === 'pick') {
+      for (const i of S.contested) {
+        const [x, y] = centre(S.tiles[i].at);
+        h += `<circle class="pickable" cx="${x}" cy="${y}" r="${SR + .05}" fill="none" stroke="var(--p${S.picker})" stroke-width=".07" stroke-dasharray=".12 .06" pointer-events="none"/>`;
+      }
+    }
     svg.innerHTML = h;
 
     // Hands: only the open hand shows its stones; a hidden hand shows grey backs
@@ -409,7 +407,7 @@
       const mine = S.tiles.map((t, i) => [t, i]).filter(([t]) => t.at === 'h' + p);
       let s = `<span class="lbl"><span class="dot" style="background:var(--p${p})"></span>` +
               `${P(p)} · ${mine.length} stone${mine.length === 1 ? '' : 's'}` +
-              (S.gem === p ? `<svg class="gem" viewBox="-.45 -.65 .9 1.3" aria-label="holds the gemstone"><title>Gemstone</title><path d="M0 -.62L.42 0L0 .62L-.42 0Z" fill="var(--blue)"/></svg>` : '') +
+              (S.gem === p && !S.over ? gemSvg : '') +
               (may && !open ? '<i>click to open the hand</i>' : '') +
               `</span><div class="row">`;
       for (const [t, i] of mine) {
@@ -430,41 +428,50 @@
     let s;
     if (S.over) {
       s = colour(S.over);
+    } else if (S.phase === 'pick') {
+      s = `${col(S.picker, P(S.picker))} chooses a captured stone` +
+          `<span>both new stones beat the ringed stones; ${P(1 - S.picker)} gets the other</span>`;
     } else {
       const who = [0, 1].filter(mayChoose);
-      s = who.map(p => col(p, P(p))).join(' and ') + (who.length === 2 ? ' choose' : ' chooses') + (S.phase === 'redo' ? ' again' : '');
+      s = who.map(p => col(p, P(p))).join(' and ') + (who.length === 2 ? ' choose' : ' chooses');
       if (sel !== null) {
         const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
         s += `<span>${GLYPH[k]} ${NAME[k]} beats ${list(j => beats(k, j))} · beaten by ${list(j => beats(j, k))}</span>`;
       } else {
-        s += `<span>${view === null ? 'open your hand while the other looks away' : 'a stone, then a junction'}</span>`;
+        s += `<span>Round ${S.round} · ${view === null ? 'open your hand while the other looks away' : 'a stone, then a junction'}</span>`;
       }
     }
     if (msg) s += `<span class="msg">${msg}</span>`;
-    else if (S.note) s += `<span>${colour(S.note)}</span>`;
+    else if (S.note && S.phase !== 'pick') s += `<span>${colour(S.note)}</span>`;
     document.getElementById('st').innerHTML = s;
     msg = '';
   }
 
-  // Board clicks: put the selected stone on a junction
+  // Board clicks: lay the selected stone on a junction, or choose a contested capture
   svg.addEventListener('click', e => {
     const el = e.target.closest('[data-c]');
     if (!el || S.phase === 'over') return;
-    if (sel === null) { msg = view === null ? 'Open a hand first.' : 'Choose a stone first.'; render(); return; }
     const j = el.dataset.c;
-    const c = check(S, view, S.tiles[sel].k, j);
-    if (c === '' || c === 'contest') {
+    if (S.phase === 'pick') {
+      const i = S.contested.find(x => S.tiles[x].at === j);
+      if (i === undefined) { msg = 'Click one of the ringed stones.'; render(); return; }
       push();
-      choose(S, view, sel, j);
+      pick(S, i);
+      render();
+      return;
+    }
+    if (sel === null) { msg = view === null ? 'Open a hand first.' : 'Choose a stone first.'; render(); return; }
+    msg = illegal(S, S.tiles[sel].k, j);
+    if (!msg) {
+      push();
+      lay(S, view, sel, j);
       sel = null;
       view = null;          // the hand closes again
-    } else {
-      msg = c;
     }
     render();
   });
 
-  // Hand clicks: open the hand (if that player has yet to choose), then select a stone
+  // Hand clicks: open the hand (if that player has yet to lay a stone), then select a stone
   for (const p of [0, 1]) {
     document.getElementById('h' + p).addEventListener('click', e => {
       if (S.phase === 'over') return;
