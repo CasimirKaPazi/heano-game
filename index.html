@@ -13,9 +13,11 @@
       --muted: #8e8c86;
       --line:  #2b2b2b;
       --gold:  #b8923c;   /* flower-of-life lines        */
-      --gold2: #f2d27a;   /* beats-marks, threatened ring */
+      --gold2: #f2d27a;   /* legal junctions, beats-marks */
       --stone: #f2f0ea;
       --glyph: #111;
+      --blue:  #6c91c9;   /* gemstone */
+      --hidden: #4a4a4a;  /* stone in a hidden hand */
       --p0: #d0473a;  --p0tint: #f3b3aa;  --p0back: #7d241b;   /* player 1: red   */
       --p1: #2fa862;  --p1tint: #aee5c2;  --p1back: #1d6b3c;   /* player 2: green */
     }
@@ -30,22 +32,26 @@
          text-align: center; margin: 0 0 14px; letter-spacing: .02em; color: var(--gold2); }
 
     /* A player's hand: label, then a row of stones */
-    .hand { padding: 6px; border: 1px solid transparent; border-radius: 4px; }
-    .hand.drop { border-color: var(--gold2); cursor: pointer; }   /* a board stone can be put here */
+    .hand { padding: 6px; }
+    .hand.may { cursor: pointer; }                /* hidden hand that may be opened now */
+    .hand:not(.may) button:not([data-t]) { cursor: default; }
+    .hand .lbl i { margin-left: auto; }
     .hand .lbl { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .hand .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .hand .gem { width: 11px; height: 16px; }
     .hand .row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 52px; }
     .hand button { width: 52px; height: 52px; padding: 0; border: 0; background: none; cursor: pointer; }
     .hand button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 50%; }
     .hand svg { display: block; width: 100%; height: 100%; }
 
     #board { display: block; width: 100%; margin: 6px auto; touch-action: manipulation; user-select: none; }
-    .spot, .t { cursor: pointer; }
+    .spot { cursor: pointer; }
     text { font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif;
            text-anchor: middle; dominant-baseline: central; pointer-events: none; fill: var(--glyph); }
 
-    #st  { text-align: center; min-height: 52px; margin: 10px 0 4px; }
+    #st  { text-align: center; min-height: 76px; margin: 10px 0 4px; }
     #st span { color: var(--muted); font-size: 14px; display: block; }
+    #st .msg { color: var(--gold2); }
 
     .ctl { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 6px 0 30px; }
     .ctl button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: none;
@@ -77,15 +83,13 @@
   <div id="st"></div>
 
   <div class="ctl">
-    <button id="reveal">Reveal</button>
-    <button id="coin">Flip coin</button>
     <button id="undo">Undo</button>
     <button id="new">New game</button>
     <button id="size">Board: 37</button>
   </div>
 
   <details class="rules" open>
-    <summary>Draft rules</summary>
+    <summary>Rules</summary>
     <svg id="cycle" aria-label="The seven stones in a circle; arrows point from each stone to the three it beats"></svg>
     <ol>
       <li><i>Stones -</i>
@@ -94,36 +98,44 @@
         the other three; the three it beats are printed small on the stone. For any two kinds there
         is exactly one kind that beats both.</li>
       <li><i>Board -</i>
-        A flower of life. Stones lie on the junctions, where the circles cross; every junction has up
-        to six neighbours.</li>
+        A flower of life. Stones lie on the junctions; two junctions joined by a leaf are neighbours.</li>
       <li><i>Hands -</i>
-        Each player starts with one stone of every kind. Stones on the board belong to no one.</li>
+        Each player starts with one stone of every kind and keeps the hand hidden from the other.
+        Stones on the board belong to no one. Player 2 starts with the gemstone.</li>
+      <li><i>Round -</i>
+        Each player lays one stone from their hand face down on a free junction. There are no
+        turns: either may lay first, and the other sees where the stone lies but not what it is.
+        When both stones lie, they are turned over together.</li>
       <li><i>Placing -</i>
-        Both players place one stone face down at the same time, each next to a stone already on the
-        board. Then both are turned over.</li>
+        A stone must touch a face-up stone on the board (on an empty board it may go anywhere). It
+        may not go where two or more face-up stones beat it.</li>
       <li><i>Conflict -</i>
-        If both players want the same junction and cannot agree, a coin decides.</li>
+        The two stones of a round may not lie on the same junction, and may not both touch the same
+        face-up stone. A player may still claim such a junction. Then the gemstone decides: the
+        stone of the player holding it lies there, or stays where it lies. The other player takes
+        their stone back, receives the gemstone and chooses again, stone and junction, this time
+        without conflict.</li>
       <li><i>Capture -</i>
-        A stone with two or more neighbours that beat it is captured and goes to a player's hand to
-        be played again.</li>
+        After both stones are turned over, every stone beaten by two or more neighbours is captured,
+        all at once. It goes to the hand of the player whose new stone is one of those neighbours,
+        to be played again.</li>
       <li><i>End -</i>
-        Whoever runs out of stones first loses. If no one can place, both lose. If all stones are
-        placed, both win.</li>
+        After the captures: a player with no stones left loses if the other still has stones. If
+        both placed their last stones in the same round, both win. If a player has no legal
+        placement, both lose.</li>
     </ol>
-    <p>This is a sandbox: nothing is enforced. Click a stone in a hand, then a junction; it lands
-      face down in the player's colour and the hand does not show which stone left it (the other
-      player looks away while choosing). <i>Reveal</i> turns all face-down stones over; the stones
-      of the last reveal stay tinted red or green by player. To capture, move or take back a stone,
-      click it on the board, then click a hand or another junction. A small gold tooth between two
-      stones points from the one that beats to the one that is beaten; a dashed gold ring marks a
-      stone beaten by two or more neighbours. With a stone selected, dots show the free junctions
-      next to stones.</p>
+    <p>On one screen: both hands are hidden. A player clicks their hand to open it while the other
+      looks away, picks a stone and then a junction; the stone lands face down in the player's
+      colour and the hand closes. Dots mark where the selected stone may go, small rings where it
+      may go only by conflict. The stones of the last round are tinted by player; a dashed ring
+      shows where a stone was captured and by whom. A small gold tooth between two stones points
+      from the one that beats to the one that is beaten.</p>
   </details>
 
 </main>
 
 
-<!-- ===== Game data (no drawing) ===== -->
+<!-- ===== Game logic (no drawing, no page elements) ===== -->
 <script id="logic">
   // Kinds 0..6 in cyclic order. a beats b when b - a is 1, 2 or 4 (mod 7):
   // the quadratic residues mod 7, a difference set whose translates are the lines of the Fano plane.
@@ -131,6 +143,10 @@
   const GLYPH = ['☉', '♂', '☿', '☾', '♀', '♃', '♄'].map(g => g + '︎');   // FE0E: text, not emoji
   const beats = (a, b) => [1, 2, 4].includes((b - a + 7) % 7);
   const beaten = k => [1, 2, 4].map(d => (k + d) % 7);    // the three kinds that k beats
+
+  const CAPTURE = 2;   // a stone beaten by this many neighbours is captured
+  const SAFE    = 2;   // a stone may not be placed where this many stones on the board beat it
+                       // (1 = it may not be placed next to any stone that beats it)
 
   // Junctions of the flower of life form a triangular lattice. They get "axial"
   // coordinates (q, r); a junction's key is "q,r". Each has up to six neighbours.
@@ -141,25 +157,150 @@
     const out = [];
     for (let r = -R; r <= R; r++)
       for (let q = -R; q <= R; q++)
-        if (Math.abs(q + r) <= R) out.push([q, r]);
+        if (Math.abs(q + r) <= R) out.push(key(q, r));
     return out;
   }
-  const neighbours = k => {
-    const [q, r] = k.split(',').map(Number);
+  const neighbours = j => {
+    const [q, r] = j.split(',').map(Number);
     return DIRS.map(([dq, dr]) => key(q + dq, r + dr));
   };
 
-  // A stone: { k: kind, at: 'h0' | 'h1' | junction key, down: face down?,
-  //            from: hand it was placed from, last: hand it came from if part of the last reveal }
-  // While a stone is face down it is still drawn in the hand it came from, so the choice stays hidden.
+  // State
+  //   tiles:  every stone: { k: kind, at: 'h0' | 'h1' | junction, down: face down?, own: who laid it face down, last: player who placed it last round }
+  //   gem:    who holds the gemstone (0 or 1)
+  //   phase:  'choose' (each player lays one stone face down, in any order),
+  //           'redo'   (after a conflict: the player in `turn` chooses again), 'over'
+  //   turn:   in 'redo', who has to choose again
+  //   picks:  each player's choice this round: { i: index into tiles, j: junction } or null
+  //   tried:  after a conflict, the junction the losing player had chosen
+  //   ghosts: captures of the last round: { k, at, by }
+  //   note:   what happened last
+  //   over:   null while playing, then the result text
   function fresh(R) {
     const tiles = [];
-    for (const h of ['h0', 'h1'])
-      for (let k = 0; k < 7; k++) tiles.push({ k, at: h, down: false, from: h, last: null });
-    return { R, tiles };
+    for (const p of [0, 1])
+      for (let k = 0; k < 7; k++) tiles.push({ k, at: 'h' + p, down: false, last: null });
+    return { R, tiles, gem: 1, phase: 'choose', turn: 0, picks: [null, null], tried: null, ghosts: [], note: '', over: null };
   }
-  const onBoard = t => t.at[0] !== 'h';
-  const inHand  = (t, h) => t.at === h || (t.down && t.from === h);
+
+  const handOf = (S, p) => S.tiles.filter(t => t.at === 'h' + p);
+
+  // Face-up stones on the board: junction -> stone.
+  function faceUp(S) {
+    const up = {};
+    for (const t of S.tiles) if (t.at[0] !== 'h' && !t.down) up[t.at] = t;
+    return up;
+  }
+
+  // Two junctions conflict if they are the same or both touch the same face-up stone.
+  function conflict(S, j1, j2) {
+    if (j1 === j2) return true;
+    const up = faceUp(S), n2 = new Set(neighbours(j2));
+    return neighbours(j1).some(n => n2.has(n) && up[n]);
+  }
+
+  // May player p put a stone of kind k on junction j?
+  //   ''         yes
+  //   'contest'  yes, but it conflicts with the other player's face-down stone: the gemstone decides
+  //   otherwise  the reason why not
+  function check(S, p, k, j) {
+    const up = faceUp(S), o = S.picks[1 - p];
+    if (up[j]) return 'This junction is taken.';
+    const near = neighbours(j).filter(n => up[n]);
+    if (Object.keys(up).length && !near.length) return 'A stone must touch a stone on the board.';
+    if (near.filter(n => beats(up[n].k, k)).length >= SAFE) return 'It would be captured right away.';
+    if (o && conflict(S, j, o.j)) return S.phase === 'redo' ? 'That conflicts with the other stone.' : 'contest';
+    return '';
+  }
+
+  function canPlace(S, p) {
+    const kinds = [...new Set(handOf(S, p).map(t => t.k))];
+    return spotsOf(S.R).some(j => kinds.some(k => ['', 'contest'].includes(check(S, p, k, j))));
+  }
+
+  const P = p => `Player ${p + 1}`;
+
+  // Player p puts stone i face down on junction j.
+  function choose(S, p, i, j) {
+    const other = 1 - p, o = S.picks[other];
+    const lay = () => { const t = S.tiles[i]; t.at = j; t.down = true; t.own = p; S.picks[p] = { i, j }; };
+
+    if (S.phase === 'choose' && o && conflict(S, j, o.j)) {
+      // Conflict: the gemstone holder's stone lies. The other takes theirs back and chooses again.
+      const holder = S.gem, loser = 1 - holder;
+      if (holder === p) {
+        const t = S.tiles[o.i];
+        S.tried = t.at;
+        t.at = 'h' + other; t.down = false;
+        S.picks[other] = null;
+        lay();
+      } else {
+        S.tried = j;
+      }
+      S.gem = loser;
+      S.phase = 'redo';
+      S.turn = loser;
+      S.ghosts = [];
+      S.note = `Conflict. ${P(holder)}'s stone lies; ${P(loser)} receives the gemstone and chooses again.`;
+      if (!canPlace(S, loser)) end(S, `Both lose. ${P(loser)} has no placement without conflict.`);
+      return;
+    }
+    lay();
+    if (S.picks[other]) reveal(S);
+  }
+
+  // Both stones are placed and turned over; then captures; then the end conditions.
+  function reveal(S) {
+    for (const t of S.tiles) t.last = null;
+    const placed = [];
+    for (const p of [0, 1]) {
+      const t = S.tiles[S.picks[p].i];
+      t.at = S.picks[p].j;
+      t.down = false;
+      t.last = p;
+      placed.push(t);
+    }
+
+    // Every stone beaten by CAPTURE or more neighbours goes, all at once. It goes to the player
+    // whose new stone is among the beating neighbours. Since the two new stones never touch the
+    // same stone, that player is unique.
+    const up = faceUp(S), taken = [];
+    for (const j in up) {
+      const t = up[j];
+      const by = neighbours(j).filter(n => up[n] && beats(up[n].k, t.k)).map(n => up[n]);
+      if (by.length < CAPTURE) continue;
+      const cap = by.find(o => placed.includes(o));
+      if (cap) taken.push([t, cap.last]);
+    }
+    S.ghosts = [];
+    for (const [t, p] of taken) {
+      S.ghosts.push({ k: t.k, at: t.at, by: p });
+      t.at = 'h' + p;
+      t.last = null;
+    }
+    S.note = taken.length
+      ? [0, 1].map(p => {
+          const ks = taken.filter(x => x[1] === p).map(x => GLYPH[x[0].k] + ' ' + NAME[x[0].k]);
+          return ks.length ? `${P(p)} captured ${ks.join(', ')}.` : '';
+        }).filter(Boolean).join(' ')
+      : 'No capture.';
+
+    S.picks = [null, null];
+    S.tried = null;
+    S.phase = 'choose';
+    S.turn = 0;
+
+    const n0 = handOf(S, 0).length, n1 = handOf(S, 1).length;
+    if (!n0 && !n1) end(S, 'Both win. All stones are placed.');
+    else if (!n0)   end(S, `${P(1)} wins. ${P(0)} has run out of stones.`);
+    else if (!n1)   end(S, `${P(0)} wins. ${P(1)} has run out of stones.`);
+    else {
+      const stuck = [0, 1].filter(p => !canPlace(S, p));
+      if (stuck.length) end(S, `Both lose. ${stuck.length === 2 ? 'No one' : P(stuck[0])} can${stuck.length === 2 ? '' : 'not'} place.`);
+    }
+  }
+
+  function end(S, text) { S.phase = 'over'; S.over = text; }
 </script>
 
 
@@ -167,194 +308,189 @@
 <script>
 {
   let S = fresh(3);
-  let sel = null;      // index of the selected stone, or null
-  let selVia = null;   // 'hand' or 'board': where it was clicked
+  let view = null;     // whose hand is open (0 or 1), or null: both hands are hidden
+  let sel = null;      // index of the selected stone in the open hand, or null
   let hist = [];
-  let coin = '';       // result of the last coin flip, shown until the next action
+  let msg = '';        // one-off message (why a placement is not allowed)
 
   const svg = document.getElementById('board');
   const Q3 = Math.sqrt(3);
   // Neighbouring junctions are 1 apart; the circles of the flower have radius 1.
-  const centre = k => { const [q, r] = k.split(',').map(Number); return [q + r / 2, Q3 / 2 * r]; };
+  const centre = j => { const [q, r] = j.split(',').map(Number); return [q + r / 2, Q3 / 2 * r]; };
   const push = () => { hist.push(JSON.stringify(S)); };
+  // May player p open their hand now?
+  const mayChoose = p => S.phase === 'choose' ? !S.picks[p] : S.phase === 'redo' && S.turn === p;
+  const col = (p, txt) => `<b style="font-weight:normal;color:var(--p${p})">${txt}</b>`;
+  const colour = text => text.replace(/Player ([12])/g, (m, n) => col(n - 1, m));
 
   // A stone of radius s at (x, y). Face up: main symbol, and below it, smaller, the three it beats.
-  function stone(t, x, y, s, faceDown, attrs) {
-    const p = t.from === 'h1' ? 'p1' : 'p0';
+  // tint: player whose colour it carries (last round), or null. Face down: the back, in that colour.
+  function stone(k, x, y, s, tint, faceDown) {
     if (faceDown)
-      return `<circle ${attrs} cx="${x}" cy="${y}" r="${s}" fill="var(--${p}back)" stroke="var(--${p})" stroke-width="${s * .1}"/>`;
-    const lp = t.last ? (t.last === 'h1' ? 'p1' : 'p0') : null;
-    let h = `<circle ${attrs} cx="${x}" cy="${y}" r="${s}" fill="var(--${lp ? lp + 'tint' : 'stone'})"` +
-            (lp ? ` stroke="var(--${lp})" stroke-width="${s * .12}"` : '') + '/>';
-    h += `<text x="${x}" y="${y - s * .2}" font-size="${s * 1.05}">${GLYPH[t.k]}</text>`;
-    beaten(t.k).forEach((b, i) => {
+      return `<circle cx="${x}" cy="${y}" r="${s}" fill="var(--p${tint}back)" stroke="var(--p${tint})" stroke-width="${s * .1}" pointer-events="none"/>`;
+    let h = `<circle cx="${x}" cy="${y}" r="${s}" pointer-events="none" fill="var(--${tint === null ? 'stone' : 'p' + tint + 'tint'})"` +
+            (tint === null ? '' : ` stroke="var(--p${tint})" stroke-width="${s * .12}"`) + '/>';
+    h += `<text x="${x}" y="${y - s * .2}" font-size="${s * 1.05}">${GLYPH[k]}</text>`;
+    beaten(k).forEach((b, i) => {
       h += `<text x="${x + (i - 1) * s * .42}" y="${y + s * .52}" font-size="${s * .44}">${GLYPH[b]}</text>`;
     });
     return h;
   }
 
   function render() {
-    const R = S.R, spots = spotsOf(R);
-    const at = {};                                   // junction key -> stone index
-    S.tiles.forEach((t, i) => { if (onBoard(t)) at[t.at] = i; });
-    const up = k => (k in at && !S.tiles[at[k]].down) ? S.tiles[at[k]] : null;   // face-up stone on k
+    const R = S.R, spots = spotsOf(R), inBoard = new Set(spots);
+    const up = faceUp(S);
+    const W = R + .55, Hh = R * Q3 / 2 + .55;
+    svg.setAttribute('viewBox', `${-W} ${-Hh} ${2 * W} ${2 * Hh}`);
 
-    const V = R + .55;
-    svg.setAttribute('viewBox', `${-V} ${-V} ${2 * V} ${2 * V}`);
-    const anyOnBoard = Object.keys(at).length > 0;
-
-    // Flower of life: circles of radius 1 around every junction (and one ring beyond),
-    // cut off by the outer circle through the six corner junctions.
-    let h = `<defs><clipPath id="rim"><circle r="${R + .01}"/></clipPath></defs>` +
-            `<g clip-path="url(#rim)" fill="none" stroke="var(--gold)" stroke-width=".022">`;
-    for (const [q, r] of spotsOf(R + 1)) {
-      const [x, y] = centre(key(q, r));
-      h += `<circle cx="${x.toFixed(3)}" cy="${y.toFixed(3)}" r="1"/>`;
+    // Flower of life: one leaf (two arcs of radius 1) between every two neighbouring junctions.
+    let h = `<g fill="none" stroke="var(--gold)" stroke-width=".022">`;
+    for (const j of spots) {
+      const [x, y] = centre(j), ns = neighbours(j);
+      for (let d = 0; d < 3; d++) {
+        if (!inBoard.has(ns[d])) continue;
+        const [x2, y2] = centre(ns[d]);
+        h += `<path d="M${x.toFixed(3)} ${y.toFixed(3)}A1 1 0 0 1 ${x2.toFixed(3)} ${y2.toFixed(3)}A1 1 0 0 1 ${x.toFixed(3)} ${y.toFixed(3)}"/>`;
+      }
     }
-    h += `</g><circle r="${R}" fill="none" stroke="var(--gold)" stroke-width=".04"/>`;
+    h += '</g>';
 
-    // Junctions
-    for (const [q, r] of spots) {
-      const k = key(q, r), [x, y] = centre(k);
-      h += `<circle class="spot" data-c="${k}" cx="${x}" cy="${y}" r=".46" fill="transparent"/>`;
-      if (sel !== null && !(k in at) && (!anyOnBoard || neighbours(k).some(n => n in at)))
-        h += `<circle cx="${x}" cy="${y}" r=".09" fill="var(--gold2)" pointer-events="none"/>`;
+    // Junctions; dots where the selected stone may go
+    for (const j of spots) {
+      const [x, y] = centre(j);
+      h += `<circle class="spot" data-c="${j}" cx="${x}" cy="${y}" r=".46" fill="transparent"/>`;
+      if (sel === null) continue;
+      const c = check(S, view, S.tiles[sel].k, j);     // dot: free to go; ring: possible, but a conflict
+      if (c === '')
+        h += `<circle class="ok" cx="${x}" cy="${y}" r=".09" fill="var(--gold2)" pointer-events="none"/>`;
+      else if (c === 'contest' && !S.tiles.some(t => t.at === j))
+        h += `<circle class="ok" cx="${x}" cy="${y}" r=".1" fill="none" stroke="var(--gold2)" stroke-width=".03" pointer-events="none"/>`;
+    }
+
+    // Captures of the last round: dashed ring in the capturing player's colour
+    for (const g of S.ghosts) {
+      const [x, y] = centre(g.at);
+      h += `<circle cx="${x}" cy="${y}" r=".3" fill="#000" stroke="var(--p${g.by})" stroke-width=".04" stroke-dasharray=".09 .06" pointer-events="none"/>` +
+           `<text x="${x}" y="${y}" font-size=".3" style="fill:var(--p${g.by})">${GLYPH[g.k]}</text>`;
+    }
+    // After a conflict: where the other player had wanted to go
+    if (S.tried && !S.tiles.some(t => t.at === S.tried)) {
+      const [x, y] = centre(S.tried);
+      h += `<circle cx="${x}" cy="${y}" r=".3" fill="none" stroke="var(--p${S.turn})" stroke-width=".04" pointer-events="none"/>`;
     }
 
     // Stones
     const SR = .41;
-    for (const k in at) {
-      const t = S.tiles[at[k]], [x, y] = centre(k);
-      h += stone(t, x, y, SR, t.down, `class="t" data-c="${k}"`);
+    for (const t of S.tiles) {
+      if (t.at[0] === 'h') continue;
+      const [x, y] = centre(t.at);
+      h += t.down ? stone(t.k, x, y, SR, t.own, true) : stone(t.k, x, y, SR, t.last, false);
     }
 
-    // Beats-marks: a tooth between two stones, pointing from the winner to the loser.
-    // Threatened: beaten by two or more neighbours.
-    for (const k in at) {
-      const t = up(k);
-      if (!t) continue;
-      const [x, y] = centre(k);
-      let beatenBy = 0;
-      for (const n of neighbours(k)) {
-        const o = up(n);
-        if (!o) continue;
-        if (beats(o.k, t.k)) beatenBy++;
-        if (beats(t.k, o.k)) {
-          const [x2, y2] = centre(n);
-          const ux = x2 - x, uy = y2 - y;                        // unit vector winner -> loser
-          const mx = (x + x2) / 2, my = (y + y2) / 2;
-          const bx = mx - ux * .08, by = my - uy * .08;
-          h += `<path d="M${bx - uy * .1} ${by + ux * .1} L${mx + ux * .09} ${my + uy * .09} L${bx + uy * .1} ${by - ux * .1}Z" fill="var(--gold2)" stroke="#000" stroke-width=".015" pointer-events="none"/>`;
-        }
+    // Beats-marks: a tooth between two stones, pointing from the winner to the loser
+    for (const j in up) {
+      const [x, y] = centre(j);
+      for (const n of neighbours(j)) {
+        if (!up[n] || !beats(up[j].k, up[n].k)) continue;
+        const [x2, y2] = centre(n);
+        const ux = x2 - x, uy = y2 - y;                        // unit vector winner -> loser
+        const mx = (x + x2) / 2, my = (y + y2) / 2;
+        const bx = mx - ux * .08, by = my - uy * .08;
+        h += `<path d="M${bx - uy * .1} ${by + ux * .1} L${mx + ux * .09} ${my + uy * .09} L${bx + uy * .1} ${by - ux * .1}Z" fill="var(--gold2)" stroke="#000" stroke-width=".015" pointer-events="none"/>`;
       }
-      if (beatenBy >= 2)
-        h += `<circle cx="${x}" cy="${y}" r="${SR + .05}" fill="none" stroke="var(--gold2)" stroke-width=".045" stroke-dasharray=".1 .07" pointer-events="none"/>`;
-    }
-
-    // Selected stone on the board
-    if (sel !== null && selVia === 'board') {
-      const [x, y] = centre(S.tiles[sel].at);
-      h += `<circle cx="${x}" cy="${y}" r="${SR + .05}" fill="none" stroke="#fff" stroke-width=".06" pointer-events="none"/>`;
     }
     svg.innerHTML = h;
 
-    // Hands
-    ['h0', 'h1'].forEach((hd, p) => {
-      const el = document.getElementById(hd);
-      const mine = S.tiles.map((t, i) => [t, i]).filter(([t]) => inHand(t, hd));
-      el.classList.toggle('drop', sel !== null && selVia === 'board');
+    // Hands: only the open hand shows its stones; a hidden hand shows grey backs
+    for (const p of [0, 1]) {
+      const el = document.getElementById('h' + p);
+      const open = view === p, may = S.phase !== 'over' && mayChoose(p);
+      el.classList.toggle('may', may && !open);
+      const mine = S.tiles.map((t, i) => [t, i]).filter(([t]) => t.at === 'h' + p);
       let s = `<span class="lbl"><span class="dot" style="background:var(--p${p})"></span>` +
-              `Player ${p + 1} · ${mine.length} stone${mine.length === 1 ? '' : 's'}</span><div class="row">`;
+              `${P(p)} · ${mine.length} stone${mine.length === 1 ? '' : 's'}` +
+              (S.gem === p ? `<svg class="gem" viewBox="-.45 -.65 .9 1.3" aria-label="holds the gemstone"><title>Gemstone</title><path d="M0 -.62L.42 0L0 .62L-.42 0Z" fill="var(--blue)"/></svg>` : '') +
+              (may && !open ? '<i>click to open the hand</i>' : '') +
+              `</span><div class="row">`;
       for (const [t, i] of mine) {
-        const on = sel === i && selVia === 'hand';
+        if (!open) {
+          s += `<button aria-label="Hidden stone"${may ? '' : ' tabindex="-1"'}><svg viewBox="-1.12 -1.12 2.24 2.24"><circle r=".95" fill="var(--hidden)"/></svg></button>`;
+          continue;
+        }
+        const on = sel === i;
         s += `<button data-t="${i}" aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1.12 -1.12 2.24 2.24">` +
-             stone({ k: t.k, last: null }, 0, 0, .95, false, '') +
+             stone(t.k, 0, 0, .95, null, false) +
              (on ? `<circle r="1.03" fill="none" stroke="var(--p${p})" stroke-width=".14"/>` : '') +
              `</svg></button>`;
       }
       el.innerHTML = s + '</div>';
-    });
+    }
 
     // Status
-    const down = S.tiles.filter(t => t.down).length;
     let s;
-    if (coin) {
-      s = coin;
-    } else if (sel !== null && !(selVia === 'board' && S.tiles[sel].down)) {
-      const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
-      s = `${GLYPH[k]} ${NAME[k]}<span>beats ${list(j => beats(k, j))} · beaten by ${list(j => beats(j, k))}</span>`;
-    } else if (sel !== null) {
-      s = 'Face-down stone<span>click a junction or a hand to move it</span>';
+    if (S.over) {
+      s = colour(S.over);
     } else {
-      s = down ? `${down} stone${down === 1 ? '' : 's'} face down<span>Reveal turns them over</span>`
-               : 'Choose a stone, then a junction';
+      const who = [0, 1].filter(mayChoose);
+      s = who.map(p => col(p, P(p))).join(' and ') + (who.length === 2 ? ' choose' : ' chooses') + (S.phase === 'redo' ? ' again' : '');
+      if (sel !== null) {
+        const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
+        s += `<span>${GLYPH[k]} ${NAME[k]} beats ${list(j => beats(k, j))} · beaten by ${list(j => beats(j, k))}</span>`;
+      } else {
+        s += `<span>${view === null ? 'open your hand while the other looks away' : 'a stone, then a junction'}</span>`;
+      }
     }
+    if (msg) s += `<span class="msg">${msg}</span>`;
+    else if (S.note) s += `<span>${colour(S.note)}</span>`;
     document.getElementById('st').innerHTML = s;
-    coin = '';
+    msg = '';
   }
 
-  // Board clicks: place / move the selected stone, or select a stone lying there
+  // Board clicks: put the selected stone on a junction
   svg.addEventListener('click', e => {
     const el = e.target.closest('[data-c]');
-    if (!el) return;
-    const k = el.dataset.c;
-    const there = S.tiles.findIndex(t => t.at === k);
-    if (there >= 0) {                                 // occupied: select (or deselect) that stone
-      if (sel === there && selVia === 'board') sel = null;
-      else { sel = there; selVia = 'board'; }
-    } else if (sel !== null) {                        // free: put the selected stone here
+    if (!el || S.phase === 'over') return;
+    if (sel === null) { msg = view === null ? 'Open a hand first.' : 'Choose a stone first.'; render(); return; }
+    const j = el.dataset.c;
+    const c = check(S, view, S.tiles[sel].k, j);
+    if (c === '' || c === 'contest') {
       push();
-      const t = S.tiles[sel];
-      if (!onBoard(t)) { t.from = t.at; t.down = true; }   // from a hand: face down
-      t.at = k;
+      choose(S, view, sel, j);
       sel = null;
+      view = null;          // the hand closes again
+    } else {
+      msg = c;
     }
     render();
   });
 
-  // Hand clicks: select a stone, or drop the selected board stone into this hand
-  for (const hd of ['h0', 'h1']) {
-    document.getElementById(hd).addEventListener('click', e => {
-      if (sel !== null && selVia === 'board') {
-        push();
-        const t = S.tiles[sel];
-        t.at = hd; t.down = false; t.from = hd; t.last = null;
-        sel = null;
+  // Hand clicks: open the hand (if that player has yet to choose), then select a stone
+  for (const p of [0, 1]) {
+    document.getElementById('h' + p).addEventListener('click', e => {
+      if (S.phase === 'over') return;
+      if (view !== p) {
+        if (!mayChoose(p)) return;
+        view = p; sel = null;
       } else {
         const b = e.target.closest('[data-t]');
-        if (!b) return;
-        const i = +b.dataset.t;
-        if (sel === i) sel = null;
-        else { sel = i; selVia = 'hand'; }
+        if (b) { const i = +b.dataset.t; sel = (sel === i) ? null : i; }
+        else   { view = null; sel = null; }           // click beside the stones: close the hand
       }
       render();
     });
   }
 
-  document.getElementById('reveal').onclick = () => {
-    if (!S.tiles.some(t => t.down)) return;
-    push();
-    for (const t of S.tiles) t.last = null;           // only the newest reveal stays coloured
-    for (const t of S.tiles) if (t.down) { t.down = false; t.last = t.from; }
-    sel = null;
-    render();
-  };
-  document.getElementById('coin').onclick = () => {
-    const p = Math.random() < .5 ? 0 : 1;
-    coin = `Coin: <b style="font-weight:normal;color:var(--p${p})">Player ${p + 1}</b><span>${p ? 'green' : 'red'} decides</span>`;
-    render();
-  };
   document.getElementById('undo').onclick = () => {
     if (!hist.length) return;
     S = JSON.parse(hist.pop());
-    sel = null;
+    sel = null; view = null;
     document.getElementById('size').textContent = 'Board: ' + spotsOf(S.R).length;
     render();
   };
   const restart = R => {
     push();
     S = fresh(R);
-    sel = null;
+    sel = null; view = null;
     document.getElementById('size').textContent = 'Board: ' + spotsOf(R).length;
     render();
   };
@@ -365,15 +501,15 @@
   {
     const c = document.getElementById('cycle');
     c.setAttribute('viewBox', '-1.35 -1.35 2.7 2.7');
-    const P = k => { const a = 2 * Math.PI * k / 7 - Math.PI / 2; return [Math.cos(a), Math.sin(a)]; };
+    const Pt = k => { const a = 2 * Math.PI * k / 7 - Math.PI / 2; return [Math.cos(a), Math.sin(a)]; };
     let h = '<defs><marker id="ah" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto">' +
             '<path d="M0 0L6 3L0 6Z" fill="var(--gold)"/></marker></defs>';
     for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) if (beats(a, b)) {
-      const [x1, y1] = P(a), [x2, y2] = P(b), d = Math.hypot(x2 - x1, y2 - y1), g = .23 / d;
+      const [x1, y1] = Pt(a), [x2, y2] = Pt(b), d = Math.hypot(x2 - x1, y2 - y1), g = .23 / d;
       h += `<line x1="${x1 + (x2 - x1) * g}" y1="${y1 + (y2 - y1) * g}" x2="${x2 - (x2 - x1) * g}" y2="${y2 - (y2 - y1) * g}" stroke="var(--gold)" stroke-width=".018" marker-end="url(#ah)"/>`;
     }
     for (let k = 0; k < 7; k++) {
-      const [x, y] = P(k);
+      const [x, y] = Pt(k);
       h += `<circle cx="${x}" cy="${y}" r=".2" fill="var(--stone)"/><text x="${x}" y="${y}" font-size=".26">${GLYPH[k]}</text>`;
     }
     c.innerHTML = h;
