@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hano</title>
+  <meta name="claude:search" content="Sandbox prototype of Hano, a two-player hexagonal tile game for one shared screen. Each player holds seven planet tiles that beat each other in a rock-paper-scissors pattern taken from the Fano plane. Tiles are placed face down on a wooden honeycomb board and revealed together; marks show which neighbour beats which. Rules are not enforced.">
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg:    light-dark(#f6f5f1, #0b0b0b);
+      --ink:   light-dark(#141414, #ecebe6);
+      --muted: light-dark(#6d6b65, #8e8c86);
+      --line:  light-dark(#d8d5cd, #2b2b2b);
+      --wood:  #c9a46c;
+      --tile:  #efede6;
+      --glyph: #1b1a19;
+      --back:  #4a4744;   /* face-down tile */
+      --mark:  #9b2335;   /* selection, beats-marks, threatened tiles */
+    }
+    :root[data-theme=light] { color-scheme: light; }
+    :root[data-theme=dark]  { color-scheme: dark; }
+    * { box-sizing: border-box; min-width: 0; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+           font: 16px/1.55 Georgia, "Times New Roman", serif; overflow-x: clip; }
+    main { max-width: 540px; margin: 0 auto; padding: 24px 16px 56px; }
+    button { font: inherit; color: inherit; }
+    @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  </style>
+</head>
+
+<body>
+<main>
+
+  <style>
+    h1 { font-weight: normal; font-size: clamp(28px, 6vw, 36px); line-height: 1.05;
+         text-align: center; margin: 0 0 14px; letter-spacing: .02em; }
+
+    /* A player's hand: label, then a row of tiles */
+    .hand { padding: 6px; border: 1px solid transparent; border-radius: 4px; }
+    .hand.drop { border-color: var(--mark); cursor: pointer; }   /* a board tile can be put here */
+    .hand .lbl { color: var(--muted); font-size: 14px; display: block; margin-bottom: 4px; }
+    .hand .row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 48px; }
+    .hand button { width: 44px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; }
+    .hand button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+    .hand svg { display: block; width: 100%; height: 100%; }
+
+    #board { display: block; width: 100%; margin: 6px auto; touch-action: manipulation; user-select: none; }
+    .cell, .t { cursor: pointer; }
+    text { font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols", "Apple Symbols", sans-serif;
+           text-anchor: middle; dominant-baseline: central; pointer-events: none; fill: var(--glyph); }
+
+    #st  { text-align: center; min-height: 52px; margin: 10px 0 4px; }
+    #st span { color: var(--muted); font-size: 14px; display: block; }
+  </style>
+
+  <h1>Hano</h1>
+
+  <div class="hand" id="h0"></div>
+  <svg id="board" aria-label="Game board"></svg>
+  <div class="hand" id="h1"></div>
+  <div id="st"></div>
+
+  <style>
+    .ctl { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 6px 0 30px; }
+    .ctl button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); background: none;
+                  border-radius: 4px; cursor: pointer; font-size: 15px; }
+    .ctl button:hover         { border-color: var(--muted); }
+    .ctl button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  </style>
+
+  <div class="ctl">
+    <button id="reveal">Reveal</button>
+    <button id="undo">Undo</button>
+    <button id="new">New game</button>
+    <button id="size">Board: 37</button>
+  </div>
+
+  <style>
+    .rules summary { list-style: none; display: flex; align-items: center; gap: 16px; cursor: pointer;
+                     font-size: 22px; padding: 6px 0; user-select: none; }
+    .rules summary::-webkit-details-marker { display: none; }
+    .rules summary::before, .rules summary::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+    .rules summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+    .rules[open] summary { margin-bottom: 12px; }
+    .rules ol { padding-left: 1.3em; margin: 0; }
+    .rules li { margin: 0 0 10px; }
+    .rules p  { color: var(--muted); font-size: 14px; }
+    #cycle { display: block; width: 220px; max-width: 100%; margin: 4px auto 14px; }
+    #beats { font-size: 15px; margin: 0 0 14px; padding: 0; list-style: none; text-align: center; }
+  </style>
+
+  <details class="rules" open>
+    <summary>Draft rules</summary>
+    <svg id="cycle" aria-label="The seven tiles in a circle; arrows point from each tile to the three it beats"></svg>
+    <ul id="beats"></ul>
+    <ol>
+      <li><i>Tiles -</i>
+        Seven kinds, named after the classical planets, in the cyclic order Sun, Mars, Mercury, Moon,
+        Venus, Jupiter, Saturn. Each kind beats the kinds 1, 2 and 4 steps after it and is beaten by
+        the other three. For any two kinds there is exactly one kind that beats both.</li>
+      <li><i>Hands -</i>
+        Each player starts with one tile of every kind. Tiles on the board belong to no one.</li>
+      <li><i>Placing -</i>
+        Both players place one tile face down at the same time, each next to a tile already on the
+        board. Then both are turned over.</li>
+      <li><i>Capture -</i>
+        A tile with two or more neighbours that beat it is captured and goes to a player's hand to
+        be played again.</li>
+      <li><i>End -</i>
+        Whoever runs out of tiles first loses. If no one can place, both lose. If all tiles are
+        placed, both win.</li>
+    </ol>
+    <p>This is a sandbox: nothing is enforced. Click a tile in a hand, then a place on the board; it
+      lands face down and the hand does not show which tile left it (the other player looks away
+      while choosing). <i>Reveal</i> turns all face-down tiles over. To capture, move or take back a
+      tile, click it on the board, then click a hand or another place. A small tooth on a shared edge
+      points from the tile that beats to the tile that is beaten; a red ring marks a tile beaten by
+      two or more neighbours. With a tile selected, dots show the free places next to tiles.</p>
+  </details>
+
+</main>
+
+
+<!-- ===== Game data (no drawing) ===== -->
+<script id="logic">
+  // Kinds 0..6 in cyclic order. a beats b when b - a is 1, 2 or 4 (mod 7):
+  // the quadratic residues mod 7, a difference set whose translates are the lines of the Fano plane.
+  const NAME  = ['Sun', 'Mars', 'Mercury', 'Moon', 'Venus', 'Jupiter', 'Saturn'];
+  const GLYPH = ['☉', '♂', '☿', '☾', '♀', '♃', '♄'].map(g => g + '︎');   // FE0E: text, not emoji
+  const beats = (a, b) => [1, 2, 4].includes((b - a + 7) % 7);
+
+  // Board: hexagon of hex cells with "axial" coordinates (q, r); a cell's key is "q,r".
+  const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+  const SIZES = [2, 3, 4];                       // board radius -> 19, 37, 61 cells
+  const key = (q, r) => q + ',' + r;
+  function cellsOf(R) {
+    const out = [];
+    for (let r = -R; r <= R; r++)
+      for (let q = -R; q <= R; q++)
+        if (Math.abs(q + r) <= R) out.push([q, r]);
+    return out;
+  }
+  const neighbours = k => {
+    const [q, r] = k.split(',').map(Number);
+    return DIRS.map(([dq, dr]) => key(q + dq, r + dr));
+  };
+
+  // A tile: { k: kind, at: 'h0' | 'h1' | cell key, down: face down?, from: hand it was placed from }
+  // While a tile is face down it is still drawn in the hand it came from, so the choice stays hidden.
+  function fresh(R) {
+    const tiles = [];
+    for (const h of ['h0', 'h1'])
+      for (let k = 0; k < 7; k++) tiles.push({ k, at: h, down: false, from: h });
+    return { R, tiles };
+  }
+  const onBoard = t => t.at[0] !== 'h';
+  const inHand  = (t, h) => t.at === h || (t.down && t.from === h);
+</script>
+
+
+<!-- ===== Drawing and input ===== -->
+<script>
+{
+  let S = fresh(3);
+  let sel = null;      // index of the selected tile, or null
+  let selVia = null;   // 'hand' or 'board': where it was clicked
+  let hist = [];
+
+  const svg = document.getElementById('board');
+  const Q3 = Math.sqrt(3);
+  const centre = k => { const [q, r] = k.split(',').map(Number); return [Q3 * (q + r / 2), 1.5 * r]; };
+  const hex = (x, y, s) => {
+    let p = '';
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 3 * i + Math.PI / 6;
+      p += (x + s * Math.cos(a)).toFixed(3) + ',' + (y + s * Math.sin(a)).toFixed(3) + ' ';
+    }
+    return p;
+  };
+  const push = () => { hist.push(JSON.stringify(S)); };
+
+  function tileSvg(t, x, y, s, faceDown, attrs) {
+    return `<polygon ${attrs} points="${hex(x, y, s)}" fill="var(--${faceDown ? 'back' : 'tile'})" stroke="#0004" stroke-width="${s * .04}"/>` +
+           (faceDown ? '' : `<text x="${x}" y="${y}" font-size="${s * .95}">${GLYPH[t.k]}</text>`);
+  }
+
+  function render() {
+    const R = S.R, cells = cellsOf(R);
+    const at = {};                                   // cell key -> tile index
+    S.tiles.forEach((t, i) => { if (onBoard(t)) at[t.at] = i; });
+    const up = k => (k in at && !S.tiles[at[k]].down) ? S.tiles[at[k]] : null;   // face-up tile on k
+
+    const w = Q3 * (2 * R + 1) + .4, hgt = 3 * R + 2 + .4;
+    svg.setAttribute('viewBox', `${-w / 2} ${-hgt / 2} ${w} ${hgt}`);
+    const anyOnBoard = Object.keys(at).length > 0;
+    let h = '';
+
+    // Cells
+    for (const [q, r] of cells) {
+      const k = key(q, r), [x, y] = centre(k);
+      h += `<polygon class="cell" data-c="${k}" points="${hex(x, y, 1)}" fill="var(--wood)" stroke="var(--bg)" stroke-width=".07"/>`;
+      if (sel !== null && !(k in at) && (!anyOnBoard || neighbours(k).some(n => n in at)))
+        h += `<circle cx="${x}" cy="${y}" r=".13" fill="#0003" pointer-events="none"/>`;
+    }
+
+    // Tiles
+    for (const k in at) {
+      const t = S.tiles[at[k]], [x, y] = centre(k);
+      h += tileSvg(t, x, y, .9, t.down, `class="t" data-c="${k}"`);
+    }
+
+    // Beats-marks: a tooth on the shared edge, pointing from the winner into the loser.
+    // Threatened: beaten by two or more neighbours.
+    for (const k in at) {
+      const t = up(k);
+      if (!t) continue;
+      const [x, y] = centre(k);
+      let beatenBy = 0;
+      for (const n of neighbours(k)) {
+        const o = up(n);
+        if (!o) continue;
+        if (beats(o.k, t.k)) beatenBy++;
+        if (beats(t.k, o.k)) {
+          const [x2, y2] = centre(n);
+          const ux = (x2 - x) / Q3, uy = (y2 - y) / Q3;          // unit vector winner -> loser
+          const mx = (x + x2) / 2, my = (y + y2) / 2;
+          const bx = mx - ux * .14, by = my - uy * .14;
+          h += `<path d="M${bx - uy * .2} ${by + ux * .2} L${mx + ux * .2} ${my + uy * .2} L${bx + uy * .2} ${by - ux * .2}Z" fill="var(--mark)" pointer-events="none"/>`;
+        }
+      }
+      if (beatenBy >= 2)
+        h += `<circle cx="${x}" cy="${y}" r=".5" fill="none" stroke="var(--mark)" stroke-width=".06" pointer-events="none"/>`;
+    }
+
+    // Selected tile on the board
+    if (sel !== null && selVia === 'board') {
+      const [x, y] = centre(S.tiles[sel].at);
+      h += `<polygon points="${hex(x, y, .9)}" fill="none" stroke="var(--mark)" stroke-width=".1" pointer-events="none"/>`;
+    }
+    svg.innerHTML = h;
+
+    // Hands
+    ['h0', 'h1'].forEach((hd, p) => {
+      const el = document.getElementById(hd);
+      const mine = S.tiles.map((t, i) => [t, i]).filter(([t]) => inHand(t, hd));
+      el.classList.toggle('drop', sel !== null && selVia === 'board');
+      let s = `<span class="lbl">Player ${p + 1} · ${mine.length} tile${mine.length === 1 ? '' : 's'}</span><div class="row">`;
+      for (const [t, i] of mine) {
+        const on = sel === i && selVia === 'hand';
+        s += `<button data-t="${i}" aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1 -1.1 2 2.2">` +
+             tileSvg(t, 0, 0, 1, false, '') +
+             (on ? `<polygon points="${hex(0, 0, .95)}" fill="none" stroke="var(--mark)" stroke-width=".12"/>` : '') +
+             `</svg></button>`;
+      }
+      el.innerHTML = s + '</div>';
+    });
+
+    // Status
+    const down = S.tiles.filter(t => t.down).length;
+    let s;
+    if (sel !== null && !(selVia === 'board' && S.tiles[sel].down)) {
+      const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
+      s = `${GLYPH[k]} ${NAME[k]}<span>beats ${list(j => beats(k, j))} · beaten by ${list(j => beats(j, k))}</span>`;
+    } else if (sel !== null) {
+      s = 'Face-down tile<span>click a place or a hand to move it</span>';
+    } else {
+      s = down ? `${down} tile${down === 1 ? '' : 's'} face down<span>Reveal turns them over</span>`
+               : 'Choose a tile, then a place';
+    }
+    document.getElementById('st').innerHTML = s;
+  }
+
+  // Board clicks: place / move the selected tile, or select a tile lying there
+  svg.addEventListener('click', e => {
+    const el = e.target.closest('[data-c]');
+    if (!el) return;
+    const k = el.dataset.c;
+    const there = S.tiles.findIndex(t => t.at === k);
+    if (there >= 0) {                                 // occupied: select (or deselect) that tile
+      if (sel === there && selVia === 'board') sel = null;
+      else { sel = there; selVia = 'board'; }
+    } else if (sel !== null) {                        // free: put the selected tile here
+      push();
+      const t = S.tiles[sel];
+      if (!onBoard(t)) { t.from = t.at; t.down = true; }   // from a hand: face down
+      t.at = k;
+      sel = null;
+    }
+    render();
+  });
+
+  // Hand clicks: select a tile, or drop the selected board tile into this hand
+  for (const hd of ['h0', 'h1']) {
+    document.getElementById(hd).addEventListener('click', e => {
+      if (sel !== null && selVia === 'board') {
+        push();
+        const t = S.tiles[sel];
+        t.at = hd; t.down = false; t.from = hd;
+        sel = null;
+      } else {
+        const b = e.target.closest('[data-t]');
+        if (!b) return;
+        const i = +b.dataset.t;
+        if (sel === i) sel = null;
+        else { sel = i; selVia = 'hand'; }
+      }
+      render();
+    });
+  }
+
+  document.getElementById('reveal').onclick = () => {
+    if (!S.tiles.some(t => t.down)) return;
+    push();
+    for (const t of S.tiles) if (t.down) { t.down = false; t.from = null; }
+    sel = null;
+    render();
+  };
+  document.getElementById('undo').onclick = () => {
+    if (!hist.length) return;
+    S = JSON.parse(hist.pop());
+    sel = null;
+    document.getElementById('size').textContent = 'Board: ' + cellsOf(S.R).length;
+    render();
+  };
+  const restart = R => {
+    push();
+    S = fresh(R);
+    sel = null;
+    document.getElementById('size').textContent = 'Board: ' + cellsOf(R).length;
+    render();
+  };
+  document.getElementById('new').onclick  = () => restart(S.R);
+  document.getElementById('size').onclick = () => restart(SIZES[(SIZES.indexOf(S.R) + 1) % SIZES.length]);
+
+  // Reference diagram: the seven kinds on a circle, an arrow from each to the three it beats
+  {
+    const c = document.getElementById('cycle');
+    c.setAttribute('viewBox', '-1.35 -1.35 2.7 2.7');
+    const P = k => { const a = 2 * Math.PI * k / 7 - Math.PI / 2; return [Math.cos(a), Math.sin(a)]; };
+    let h = '<defs><marker id="ah" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto">' +
+            '<path d="M0 0L6 3L0 6Z" fill="var(--muted)"/></marker></defs>';
+    for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) if (beats(a, b)) {
+      const [x1, y1] = P(a), [x2, y2] = P(b), d = Math.hypot(x2 - x1, y2 - y1), g = .23 / d;
+      h += `<line x1="${x1 + (x2 - x1) * g}" y1="${y1 + (y2 - y1) * g}" x2="${x2 - (x2 - x1) * g}" y2="${y2 - (y2 - y1) * g}" stroke="var(--muted)" stroke-width=".018" marker-end="url(#ah)"/>`;
+    }
+    for (let k = 0; k < 7; k++) {
+      const [x, y] = P(k);
+      h += `<circle cx="${x}" cy="${y}" r=".2" fill="var(--tile)" stroke="#0004" stroke-width=".015"/><text x="${x}" y="${y}" font-size=".26">${GLYPH[k]}</text>`;
+    }
+    c.innerHTML = h;
+    document.getElementById('beats').innerHTML = NAME.map((n, a) =>
+      `<li>${GLYPH[a]} ${n} beats ${[1, 2, 4].map(d => GLYPH[(a + d) % 7]).join(' ')}</li>`).join('');
+  }
+
+  render();
+}
+</script>
+</body>
+</html>
