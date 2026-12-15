@@ -87,6 +87,7 @@
     <button id="undo">Undo</button>
     <button id="new">New game</button>
     <button id="size">Board: 37</button>
+    <button id="mode">Opponent: human</button>
   </div>
 
   <details class="rules" open>
@@ -135,6 +136,10 @@
       tinted by player, on the board and, for captured stones, in the hand, also when the hand is
       hidden; a dashed ring shows where a stone was captured and by whom. A small gold tooth between
       two stones points from the one that beats to the one that is beaten.</p>
+    <p>Against the bot: the bot plays green. It lays first in each round, so its junction shows
+      before you choose; it claims every stone it can capture and never calls the coin. It knows
+      your hand, as an attentive player could work it out from what has been played and captured.
+      It searches about 0.7 seconds per stone with random play-outs.</p>
   </details>
 
 </main>
@@ -199,7 +204,8 @@
   }
 
   const handOf = (S, p) => S.tiles.filter(t => t.at === 'h' + p);
-  const P = p => `Player ${p + 1}`;
+  const NAMES = ['Player 1', 'Player 2'];   // the page renames Player 2 to "Bot" when the bot plays
+  const P = p => NAMES[p];
   const coin = () => (Math.random() < .5 ? 0 : 1);
 
   // Face-up stones on the board: junction -> stone.
@@ -235,7 +241,8 @@
     return spotsOf(S.R).some(j => kinds.some(k => allowed(check(S, p, k, j))));
   }
 
-  function end(S, text) { S.phase = 'over'; S.over = text; }
+  // res: the winner (0 or 1), 'both' (both win) or 'none' (both lose)
+  function end(S, text, res) { S.phase = 'over'; S.over = text; S.res = res; }
 
   const toHand = (S, p) => {
     const t = S.tiles[S.picks[p].i];
@@ -251,7 +258,7 @@
     S.picks[p] = { i, j };
     if (same) { S.phase = 'spot'; S.spot = j; S.note = ''; return; }
     if (S.picks[1 - p]) reveal(S);
-    else if (!canPlace(S, 1 - p)) end(S, `Both lose. ${P(1 - p)} has no legal placement.`);
+    else if (!canPlace(S, 1 - p)) end(S, `Both lose. ${P(1 - p)} has no legal placement.`, 'none');
   }
 
   // Same junction, left as it is: both stones go back, both lay again.
@@ -268,7 +275,7 @@
     S.settled.push(S.spot);
     S.phase = 'place'; S.spot = null;
     S.note = `Coin: the junction goes to ${P(w)}. ${P(l)} lays again.`;
-    if (!canPlace(S, l)) end(S, `Both lose. ${P(l)} has no legal placement.`);
+    if (!canPlace(S, l)) end(S, `Both lose. ${P(l)} has no legal placement.`, 'none');
   }
 
   function capture(S, t, p) {
@@ -353,13 +360,94 @@
     S.phase = 'place';
 
     const n0 = handOf(S, 0).length, n1 = handOf(S, 1).length;
-    if (!n0 && !n1) end(S, 'Both win. All stones are placed.');
-    else if (!n0)   end(S, `${P(1)} wins. ${P(0)} has run out of stones.`);
-    else if (!n1)   end(S, `${P(0)} wins. ${P(1)} has run out of stones.`);
+    if (!n0 && !n1) end(S, 'Both win. All stones are placed.', 'both');
+    else if (!n0)   end(S, `${P(1)} wins. ${P(0)} has run out of stones.`, 1);
+    else if (!n1)   end(S, `${P(0)} wins. ${P(1)} has run out of stones.`, 0);
     else {
       const stuck = [0, 1].filter(p => !canPlace(S, p));
-      if (stuck.length) end(S, `Both lose. ${stuck.length === 2 ? 'No one' : P(stuck[0])} can${stuck.length === 2 ? '' : 'not'} place.`);
+      if (stuck.length) end(S, `Both lose. ${stuck.length === 2 ? 'No one' : P(stuck[0])} can${stuck.length === 2 ? '' : 'not'} place.`, 'none');
     }
+  }
+</script>
+
+<!-- ===== Bot (no drawing) ===== -->
+<script id="bot">
+  // The bot plays without peeking: both hands can be worked out from what has been seen
+  // (each player starts with one stone of every kind; every placement and capture is public),
+  // so reading the opponent's hand from the state is information a careful player has too.
+  // Only the opponent's choice in the current round is unknown.
+  //
+  // Search: flat Monte Carlo with UCB1 over the bot's own placements. Each sample draws a random
+  // reply of the opponent, plays the round out (both claim everything, shared claims are left),
+  // then continues with random rounds for ROLLOUT rounds and scores the result.
+  const BOT = { ms: 700, ROLLOUT: 4, C: 0.7 };
+
+  // Placements of player p that need no conflict: [stone index, junction].
+  function plainMoves(S, p) {
+    const up = faceUp(S), empty = !Object.keys(up).length;
+    const taken = new Set(S.tiles.filter(t => t.at[0] !== 'h').map(t => t.at));
+    const kinds = new Map();                       // one stone per kind is enough
+    S.tiles.forEach((t, i) => { if (t.at === 'h' + p && !kinds.has(t.k)) kinds.set(t.k, i); });
+    const out = [];
+    for (const j of spotsOf(S.R)) {
+      if (taken.has(j)) continue;
+      const near = neighbours(j).filter(n => up[n]);
+      if (!empty && !near.length) continue;
+      for (const [k, i] of kinds)
+        if (near.filter(n => beats(up[n].k, k)).length < SAFE) out.push([i, j]);
+    }
+    return out;
+  }
+  const any = a => a[Math.floor(Math.random() * a.length)];
+
+  // Everything after the stones lie, done the simple way: everyone claims all, shared claims stay.
+  function settleQuick(S) {
+    while (S.phase === 'claim') {
+      const p = S.claims[0] === null ? 0 : 1;
+      claim(S, p, S.cand.filter(c => c.by.includes(p)).map(c => c.i));
+    }
+    if (S.phase === 'contest') contestLeave(S);
+  }
+
+  // One round with both placements given (the bot's may be null: then random too).
+  function playRound(S, b, mine, theirs) {
+    if (!mine) { const m = plainMoves(S, b); if (!m.length) return; mine = any(m); }
+    lay(S, b, mine[0], mine[1]);
+    if (S.phase === 'over') return;
+    if (!theirs) { const m = plainMoves(S, 1 - b); if (!m.length) return; theirs = any(m); }
+    lay(S, 1 - b, theirs[0], theirs[1]);
+    settleQuick(S);
+  }
+
+  // Value of a state for player b, 0..1.
+  function value(S, b) {
+    if (S.phase === 'over') return S.res === b ? 1 : S.res === 1 - b ? 0 : S.res === 'both' ? .6 : 0;
+    const d = handOf(S, b).length - handOf(S, 1 - b).length;
+    return 1 / (1 + Math.exp(-.8 * d));
+  }
+
+  function botChoose(S0, b) {
+    const moves = plainMoves(S0, b);
+    if (moves.length <= 1) return moves[0] || null;
+    const n = moves.map(() => 0), w = moves.map(() => 0);
+    const t0 = performance.now();
+    let total = 0;
+    while (performance.now() - t0 < BOT.ms) {
+      for (let rep = 0; rep < 8; rep++) {
+        let best = 0, bu = -1;
+        for (let m = 0; m < moves.length; m++) {
+          const u = n[m] ? w[m] / n[m] + BOT.C * Math.sqrt(Math.log(total + 1) / n[m]) : 1e9 + Math.random();
+          if (u > bu) { bu = u; best = m; }
+        }
+        const S = structuredClone(S0);
+        playRound(S, b, moves[best], null);
+        for (let r = 0; r < BOT.ROLLOUT && S.phase === 'place'; r++) playRound(S, b, null, null);
+        n[best]++; w[best] += value(S, b); total++;
+      }
+    }
+    let best = 0;
+    for (let m = 1; m < moves.length; m++) if (n[m] > n[best]) best = m;
+    return moves[best];
   }
 </script>
 
@@ -380,9 +468,33 @@
   const centre = j => { const [q, r] = j.split(',').map(Number); return [q + r / 2, Q3 / 2 * r]; };
   const push = () => { hist.push(JSON.stringify(S)); };
   const col = (p, txt) => `<b style="font-weight:normal;color:var(--p${p})">${txt}</b>`;
-  const colour = text => text.replace(/Player ([12])/g, (m, n) => col(n - 1, m));
+  const colour = text => [0, 1].reduce((t, p) => t.split(NAMES[p]).join(col(p, NAMES[p])), text);
   // May player p open their hand now?
-  const mayOpen = p => (S.phase === 'place' && !S.picks[p]) || (S.phase === 'claim' && S.claims[p] === null);
+  let botOn = false;   // Player 2 is the bot
+  let thinking = false;
+  const mayOpen = p => !(botOn && p === 1) &&
+    ((S.phase === 'place' && !S.picks[p]) || (S.phase === 'claim' && S.claims[p] === null));
+
+  // The bot acts whenever it has something to do. It lays first in each round (its junction
+  // shows, its stone does not), claims everything it can, and never calls the coin.
+  function botStep() {
+    if (!botOn || thinking || S.phase === 'over') return;
+    if (S.phase === 'claim' && S.claims[1] === null) {
+      claim(S, 1, S.cand.filter(c => c.by.includes(1)).map(c => c.i));
+      render();
+      return;
+    }
+    if (S.phase === 'place' && !S.picks[1]) {
+      thinking = true;
+      setTimeout(() => {
+        const m = botChoose(S, 1);
+        thinking = false;
+        if (m) lay(S, 1, m[0], m[1]);
+        else end(S, 'Both lose. Bot has no legal placement.', 'none');
+        render();
+      }, 30);
+    }
+  }
   const close = () => { view = null; sel = null; draft = []; };
 
   // A stone of radius s at (x, y). Face up: main symbol, and below it, smaller, the three it beats.
@@ -537,7 +649,7 @@
       s = `${n} stone${n === 1 ? '' : 's'} claimed by both<span>leave ${n === 1 ? 'it' : 'them'} on the board, or call the coin</span>`;
       act = `<button data-a="contestLeave">Leave on the board</button><button data-a="contestCoin">Call the coin</button>`;
     } else {
-      const who = [0, 1].filter(mayOpen);
+      const who = [0, 1].filter(p => mayOpen(p) || (botOn && p === 1 && !S.picks[1]));
       s = who.map(p => col(p, P(p))).join(' and ') + (who.length === 2 ? ' choose' : ' chooses');
       if (sel !== null) {
         const k = S.tiles[sel].k, list = f => NAME.filter((_, j) => f(j)).join(', ');
@@ -551,6 +663,7 @@
     document.getElementById('st').innerHTML = s;
     document.getElementById('act').innerHTML = act;
     msg = '';
+    botStep();
   }
 
   // Stage buttons
@@ -608,7 +721,7 @@
   }
 
   document.getElementById('undo').onclick = () => {
-    if (!hist.length) return;
+    if (!hist.length || thinking) return;
     S = JSON.parse(hist.pop());
     close();
     document.getElementById('size').textContent = 'Board: ' + spotsOf(S.R).length;
@@ -621,8 +734,16 @@
     document.getElementById('size').textContent = 'Board: ' + spotsOf(R).length;
     render();
   };
-  document.getElementById('new').onclick  = () => restart(S.R);
-  document.getElementById('size').onclick = () => restart(SIZES[(SIZES.indexOf(S.R) + 1) % SIZES.length]);
+  document.getElementById('new').onclick  = () => { if (!thinking) restart(S.R); };
+  document.getElementById('size').onclick = () => { if (!thinking) restart(SIZES[(SIZES.indexOf(S.R) + 1) % SIZES.length]); };
+  document.getElementById('mode').onclick = () => {
+    if (thinking) return;
+    botOn = !botOn;
+    NAMES[1] = botOn ? 'Bot' : 'Player 2';
+    document.getElementById('mode').textContent = 'Opponent: ' + (botOn ? 'bot' : 'human');
+    hist = [];
+    restart(S.R);
+  };
 
   // Reference diagram: the seven kinds on a circle, an arrow from each to the three it beats
   {
