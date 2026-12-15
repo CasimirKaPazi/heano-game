@@ -108,9 +108,9 @@
         When both stones lie, they are turned over together.</li>
       <li><i>Placing -</i>
         A stone must touch a face-up stone on the board (on an empty board it may go anywhere). It
-        may not go where two or more face-up stones beat it.</li>
+        may not go where three or more face-up stones beat it.</li>
       <li><i>Capture -</i>
-        After both stones are turned over, every stone beaten by two or more neighbours is captured,
+        After both stones are turned over, every stone beaten by three or more neighbours is captured,
         all at once. It goes to the hand of the player whose new stone is one of those neighbours,
         to be played again.</li>
       <li><i>Gemstone -</i>
@@ -144,9 +144,9 @@
   const beats = (a, b) => [1, 2, 4].includes((b - a + 7) % 7);
   const beaten = k => [1, 2, 4].map(d => (k + d) % 7);    // the three kinds that k beats
 
-  const CAPTURE = 2;   // a stone beaten by this many neighbours is captured
-  const SAFE    = 2;   // a stone may not be placed where this many face-up stones beat it
-                       // (1 = it may not be placed next to any stone that beats it)
+  const CAPTURE = 3;   // a stone beaten by this many neighbours is captured
+  const SAFE    = 3;   // a stone may not be placed where this many face-up stones beat it
+                       // (keep it equal to CAPTURE: a stone may not be placed where it would be captured)
 
   // Junctions of the flower of life form a triangular lattice. They get "axial"
   // coordinates (q, r); a junction's key is "q,r". Each has up to six neighbours.
