@@ -116,13 +116,15 @@
         gets it: both take their stones back, unseen, and lay again, unless one of them calls the
         coin. The coin gives the junction to one player; the other lays again, elsewhere.</li>
       <li><i>Capture -</i>
-        After the stones are turned over, every stone beaten by three or more neighbours can be
-        captured by each player whose new stone is one of those neighbours.</li>
+        After the stones are turned over, every stone beaten by three or more neighbours is
+        captured by the player whose new stone is one of those neighbours, and goes to their hand,
+        to be played again.</li>
       <li><i>Claiming -</i>
-        The players who can capture claim stones in secret, at the same time; claiming is optional.
-        A stone claimed by one player goes to their hand, to be played again. A stone claimed by both
-        stays on the board, unless one of them calls the coin, which then decides each such stone
-        separately. An unclaimed stone stays on the board.</li>
+        A stone both new stones beat can be captured by either player. There are at most two such
+        stones (two junctions share at most two neighbours). Each player claims one of them or none,
+        in secret, at the same time. A stone claimed by one player goes to them; an unclaimed one
+        stays on the board. A stone claimed by both stays too, unless one of them calls the coin,
+        which then decides it.</li>
       <li><i>End -</i>
         After the captures: a player with no stones left loses if the other still has stones. If
         both placed their last stones in the same round, both win. If a player has no legal
@@ -131,13 +133,13 @@
     <p>On one screen: both hands are hidden. A player clicks their hand to open it while the other
       looks away, picks a stone and then a junction; the stone lands face down in the player's
       colour and the hand closes. Dots mark where the selected stone may go. Claims are made the
-      same way: open the hand, click the ringed stones to claim, then confirm. Buttons under the
+      same way: open the hand, click a ringed stone to claim it (or none), then confirm. Buttons under the
       status line call the coin or leave a conflict as it is. The stones of the last round are
       tinted by player, on the board and, for captured stones, in the hand, also when the hand is
       hidden; a dashed ring shows where a stone was captured and by whom. A small gold tooth between
       two stones points from the one that beats to the one that is beaten.</p>
-    <p>Against the bot: the bot plays the upper hand, in red. It lays first in each round, so its junction shows
-      before you choose; it claims every stone it can capture and never calls the coin. It knows
+    <p>Against the bot: both hands are shown face up and your hand needs no opening. While the bot's stone lies face down, its hand is shown as it was before it laid, so you see which stones it could have laid but not which one it did. The bot plays the upper hand, in red. It lays first in each round, so its junction shows
+      before you choose; when both of you can capture stones it claims one at random, and it never calls the coin. It knows
       your hand, as an attentive player could work it out from what has been played and captured.
       It searches about 0.7 seconds per stone with random play-outs.</p>
   </details>
@@ -190,8 +192,8 @@
   //   picks:     each player's stone this round: { i: index into tiles, j: junction } or null
   //   spot:      the junction both stones lie on (phase 'spot')
   //   settled:   junctions given by the coin this round; they cannot be contested again
-  //   cand:      stones that can be captured: { i: index into tiles, by: players who can capture it }
-  //   claims:    per player: the claimed stones (indices), or null while that player has not claimed yet
+  //   cand:      stones both players can capture (indices into tiles; at most two)
+  //   claims:    per player: [the claimed stone] or [], or null while that player has not claimed yet
   //   contested: stones claimed by both (indices)
   //   ghosts:    captures of the last round: { k, at, by }
   //   log:       what happened this round, for the note
@@ -308,25 +310,27 @@
       const beaters = neighbours(j).filter(n => up[n] && beats(up[n].k, t.k)).map(n => up[n]);
       if (beaters.length < CAPTURE) continue;
       const by = [0, 1].filter(p => beaters.includes(placed[p]));
-      if (by.length) S.cand.push({ i: S.tiles.indexOf(t), by });
+      if (by.length === 1) capture(S, t, by[0]);              // only one player can take it: taken
+      else if (by.length === 2) S.cand.push(S.tiles.indexOf(t));  // both can: to be claimed
     }
+    // Stones both can capture touch both new stones; two junctions share at most two
+    // neighbours, so there are at most two of them.
     if (!S.cand.length) { finish(S); return; }
-    // A player who can capture nothing has nothing to claim.
-    S.claims = [0, 1].map(p => S.cand.some(c => c.by.includes(p)) ? null : []);
+    S.claims = [null, null];
     S.phase = 'claim';
   }
 
-  // Player p claims the stones in list (indices; only stones p can capture count).
-  function claim(S, p, list) {
-    S.claims[p] = list.filter(i => S.cand.some(c => c.i === i && c.by.includes(p)));
+  // Player p claims stone i (an index from S.cand), or nothing (i = null). At most one each.
+  function claim(S, p, i) {
+    S.claims[p] = S.cand.includes(i) ? [i] : [];
     if (S.claims.some(c => c === null)) return;
     S.contested = [];
     for (const c of S.cand) {
-      const who = [0, 1].filter(q => S.claims[q].includes(c.i));
-      if (who.length === 1) capture(S, S.tiles[c.i], who[0]);
-      else if (who.length === 2) S.contested.push(c.i);
+      const who = [0, 1].filter(q => S.claims[q].includes(c));
+      if (who.length === 1) capture(S, S.tiles[c], who[0]);
+      else if (who.length === 2) S.contested.push(c);
     }
-    const unclaimed = S.cand.filter(c => ![0, 1].some(q => S.claims[q].includes(c.i))).length;
+    const unclaimed = S.cand.filter(c => ![0, 1].some(q => S.claims[q].includes(c))).length;
     if (unclaimed) S.log.push(`${unclaimed} capturable stone${unclaimed === 1 ? '' : 's'} not claimed.`);
     if (S.contested.length) { S.phase = 'contest'; return; }
     finish(S);
@@ -403,12 +407,10 @@
   }
   const any = a => a[Math.floor(Math.random() * a.length)];
 
-  // Everything after the stones lie, done the simple way: everyone claims all, shared claims stay.
+  // Everything after the stones lie, done the simple way: each claims one shared stone at random,
+  // a stone claimed by both stays.
   function settleQuick(S) {
-    while (S.phase === 'claim') {
-      const p = S.claims[0] === null ? 0 : 1;
-      claim(S, p, S.cand.filter(c => c.by.includes(p)).map(c => c.i));
-    }
+    while (S.phase === 'claim') claim(S, S.claims[0] === null ? 0 : 1, any(S.cand));
     if (S.phase === 'contest') contestLeave(S);
   }
 
@@ -484,7 +486,7 @@
   function botStep() {
     if (!botOn || thinking || S.phase === 'over') return;
     if (S.phase === 'claim' && S.claims[BP] === null) {
-      claim(S, BP, S.cand.filter(c => c.by.includes(BP)).map(c => c.i));
+      claim(S, BP, S.cand[Math.floor(Math.random() * S.cand.length)]);
       render();
       return;
     }
@@ -500,6 +502,7 @@
     }
   }
   const close = () => { view = null; sel = null; draft = []; };
+  const HP = 1;   // the human against the bot (lower hand)
 
   // A stone of radius s at (x, y). Face up: main symbol, and below it, smaller, the three it beats.
   // tint: player whose colour it carries (last round), or null. Face down: the back, in that colour.
@@ -525,6 +528,7 @@
   }
 
   function render() {
+    if (botOn && view === null && S.phase !== 'over' && mayOpen(HP)) view = HP;   // no need to open the hand
     const R = S.R, spots = spotsOf(R), inBoard = new Set(spots);
     const up = faceUp(S);
     const W = R + .55, Hh = R * Q3 / 2 + .55;
@@ -591,12 +595,12 @@
     // The open player sees their own claims as a solid ring.
     if (S.phase === 'claim') {
       for (const c of S.cand) {
-        const j = S.tiles[c.i].at;
-        if (view !== null && c.by.includes(view)) {
-          h += draft.includes(c.i) ? ring(j, SR + .07, [`var(--p${view})`], .1)
-                                   : ring(j, SR + .07, [`var(--p${view})`], .03);
+        const j = S.tiles[c].at;
+        if (view !== null) {
+          h += draft.includes(c) ? ring(j, SR + .07, [`var(--p${view})`], .1)
+                                 : ring(j, SR + .07, [`var(--p${view})`], .03);
         } else {
-          h += ring(j, SR + .07, c.by.map(p => `var(--p${p})`), .04);
+          h += ring(j, SR + .07, ['var(--p0)', 'var(--p1)'], .04);
         }
       }
     }
@@ -608,22 +612,28 @@
     for (const p of [0, 1]) {
       const el = document.getElementById('h' + p);
       const open = view === p, may = S.phase !== 'over' && mayOpen(p);
+      // Against the bot both hands show face up. While the bot's stone lies face down, its hand is
+      // shown as it was before it laid, so the hidden stone stays among the others.
+      const shown = open || botOn;
+      const hiddenOne = botOn && p === BP && S.tiles.some(t => t.down && t.own === p);
       el.classList.toggle('may', may && !open);
       const mine = S.tiles.map((t, i) => [t, i]).filter(([t]) => t.at === 'h' + p);
-      let hint = '';
-      if (may && !open) hint = S.phase === 'claim' ? 'click to claim' : 'click to open the hand';
-      else if (S.phase === 'claim' && S.claims[p] !== null && S.cand.some(c => c.by.includes(p))) hint = 'has claimed';
+      const row = hiddenOne ? S.tiles.map((t, i) => [t, i]).filter(([t]) => t.at === 'h' + p || (t.down && t.own === p)) : mine;
+      let hint = hiddenOne ? 'one of these lies face down' : '';
+      if (hint) {}
+      else if (may && !open) hint = S.phase === 'claim' ? 'click to claim' : 'click to open the hand';
+      else if (S.phase === 'claim' && S.claims[p] !== null) hint = 'has claimed';
       let s = `<span class="lbl"><span class="dot" style="background:var(--p${p})"></span>` +
               `${P(p)} · ${mine.length} stone${mine.length === 1 ? '' : 's'}` +
               (hint ? `<i>${hint}</i>` : '') + `</span><div class="row">`;
-      for (const [t, i] of mine) {
-        if (!open) {   // hidden: grey back, or the capturing player's colour for a stone captured last round
+      for (const [t, i] of row) {
+        if (!shown) {  // hidden: grey back, or the capturing player's colour for a stone captured last round
           const back = t.got ? `fill="var(--p${p}tint)" stroke="var(--p${p})" stroke-width=".11"` : 'fill="var(--hidden)"';
           s += `<button aria-label="Hidden stone${t.got ? ', captured last round' : ''}"${may ? '' : ' tabindex="-1"'}><svg viewBox="-1.12 -1.12 2.24 2.24"><circle r=".95" ${back}/></svg></button>`;
           continue;
         }
-        const on = sel === i;
-        s += `<button data-t="${i}" aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1.12 -1.12 2.24 2.24">` +
+        const on = open && sel === i;
+        s += `<button ${open ? `data-t="${i}"` : 'tabindex="-1"'} aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1.12 -1.12 2.24 2.24">` +
              stone(t.k, 0, 0, .95, t.got ? p : null, false) +
              (on ? `<circle r="1.03" fill="none" stroke="var(--p${p})" stroke-width=".14"/>` : '') +
              `</svg></button>`;
@@ -640,12 +650,13 @@
       act = '<button data-a="spotLeave">Both lay again</button><button data-a="spotCoin">Call the coin</button>';
     } else if (S.phase === 'claim') {
       if (view !== null) {
-        s = `${col(view, P(view))} claims<span>click ringed stones to claim them, then confirm (claiming nothing is allowed)</span>`;
-        act = `<button data-a="confirm">Confirm ${draft.length} claim${draft.length === 1 ? '' : 's'}</button>`;
+        s = `${col(view, P(view))} claims` +
+            `<span>both of you can capture the ringed stone${S.cand.length === 1 ? '' : 's'}; click one to claim it, or claim nothing</span>`;
+        act = `<button data-a="confirm">${draft.length ? 'Claim this stone' : 'Claim nothing'}</button>`;
       } else {
         const who = [0, 1].filter(p => S.claims[p] === null);
-        s = `${S.cand.length} stone${S.cand.length === 1 ? ' can' : 's can'} be captured` +
-            `<span>${who.map(p => P(p)).join(' and ')} still to claim, in secret</span>`;
+        s = `${S.cand.length} stone${S.cand.length === 1 ? '' : 's'} both can capture` +
+            `<span>${who.map(p => P(p)).join(' and ')} still to claim one, in secret</span>`;
         s = colour(s);
       }
     } else if (S.phase === 'contest') {
@@ -676,7 +687,7 @@
     if (!b) return;
     const a = b.dataset.a;
     push();
-    if (a === 'confirm') { claim(S, view, draft); close(); }
+    if (a === 'confirm') { claim(S, view, draft.length ? draft[0] : null); close(); }
     else ({ spotLeave, spotCoin, contestLeave, contestCoin })[a](S);
     render();
   });
@@ -688,9 +699,9 @@
     const j = el.dataset.c;
     if (S.phase === 'claim') {
       if (view === null) { msg = 'Open your hand to claim.'; render(); return; }
-      const c = S.cand.find(c => S.tiles[c.i].at === j && c.by.includes(view));
-      if (!c) { msg = 'Only ringed stones can be claimed.'; render(); return; }
-      draft = draft.includes(c.i) ? draft.filter(x => x !== c.i) : [...draft, c.i];
+      const c = S.cand.find(c => S.tiles[c].at === j);
+      if (c === undefined) { msg = 'Only ringed stones can be claimed.'; render(); return; }
+      draft = draft.includes(c) ? [] : [c];        // one claim at most
       render();
       return;
     }
