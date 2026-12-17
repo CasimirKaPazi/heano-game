@@ -23,7 +23,7 @@
     * { box-sizing: border-box; min-width: 0; }
     body { margin: 0; background: var(--bg); color: var(--ink);
            font: 16px/1.55 Georgia, "Times New Roman", serif; overflow-x: clip; }
-    main { max-width: 540px; margin: 0 auto; padding: 24px 16px 56px; }
+    main { max-width: 600px; margin: 0 auto; padding: 24px 16px 56px; }
     button { font: inherit; color: inherit; }
     @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -37,7 +37,7 @@
     .hand .lbl { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
     .hand .lbl i { margin-left: auto; }
     .hand .dot { width: 12px; height: 12px; border-radius: 50%; }
-    .hand .row { display: flex; flex-wrap: wrap; gap: 4px; min-height: 52px; }
+    .hand .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; min-height: 52px; }
     .hand button { width: 52px; height: 52px; padding: 0; border: 0; background: none; cursor: pointer; }
     .hand button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 50%; }
     .hand svg { display: block; width: 100%; height: 100%; }
@@ -109,12 +109,12 @@
         either may lay first, and the other sees where the stone lies but not what it is. When both
         stones lie on different junctions, they are turned over together.</li>
       <li><i>Placing -</i>
-        A stone must touch a face-up stone on the board; on an empty board it must go on the middle
-        junction or next to it. It may not go where three or more face-up stones beat it.</li>
+        A stone must touch a face-up stone on the board. In the first round, the first stone laid
+        goes on the middle junction or next to it, and the second must touch the first. It may not go where three or more face-up stones beat it.</li>
       <li><i>Same junction -</i>
         A player may lay on the junction where the other player's face-down stone lies. Then neither
-        gets it: both take their stones back, unseen, and lay again, unless one of them calls the
-        coin. The coin gives the junction to one player; the other lays again, elsewhere.</li>
+        gets it: both take their stones back, unseen, and lay again, unless one of them calls a duel
+        (as below). The winner keeps the junction; the other lays again, elsewhere.</li>
       <li><i>Capture -</i>
         After the stones are turned over, every stone beaten by three or more neighbours is
         captured by the player whose new stone is one of those neighbours, and goes to their hand,
@@ -141,14 +141,14 @@
       looks away, picks a stone and then a junction; the stone lands face down in the player's
       colour and the hand closes. Dots mark where the selected stone may go. Claims are made the
       same way: open the hand, click a ringed stone to claim it (or none), then confirm. Buttons under the
-      status line call the coin or a duel, or leave a conflict as it is. In a duel, open the hand
+      status line call a duel, or leave a conflict as it is. In a duel, open the hand
       and click the stone to show; the duel stones appear beside the board, upper left and lower
       left, and stay there with the winner ringed until the next round. The stones of the last round are
       tinted by player, on the board and, for captured stones, in the hand, also when the hand is
       hidden; a dashed ring shows where a stone was captured and by whom. A small gold tooth between
       two stones points from the one that beats to the one that is beaten.</p>
     <p>Against the bot: both hands are shown face up and your hand needs no opening. While the bot's stone lies face down, its hand is shown as it was before it laid, so you see which stones it could have laid but not which one it did. The bot plays the upper hand, in red. It lays first in each round, so its junction shows
-      before you choose; it claims one shared capture at random, never calls the coin or a duel, and in a duel shows a random stone from its hand. It knows
+      before you choose; it claims one shared capture at random, never calls a duel, and in a duel shows a random stone from its hand. It knows
       your hand, as an attentive player could work it out from what has been played and captured.
       It searches about 0.7 seconds per stone with random play-outs.</p>
   </details>
@@ -194,14 +194,14 @@
   //                             got: captured last round (it lies in the capturing player's hand) }
   //   round:     round number
   //   phase:     'place'   each player lays one stone face down, in any order
-  //              'spot'    both stones lie on the same junction: leave it, or call the coin
+  //              'spot'    both stones lie on the same junction: leave it, or duel
   //              'claim'   stones can be captured; the players claim in secret
   //              'contest' a stone claimed by both: leave it, or duel
   //              'duel'    each player shows one kind from the hand
   //              'over'
   //   picks:     each player's stone this round: { i: index into tiles, j: junction } or null
   //   spot:      the junction both stones lie on (phase 'spot')
-  //   settled:   junctions given by the coin this round; they cannot be contested again
+  //   settled:   junctions given by a duel this round; they cannot be contested again
   //   cand:      shared captures (indices into tiles): stones both new stones beat, and stones
   //              left on the board from earlier rounds, still beaten enough, that neither new stone beats
   //   claims:    per player: [the claimed stone] or [], or null while that player has not claimed yet
@@ -241,12 +241,18 @@
     let res = '';
     if (there) {
       if (!(there.down && there.own === 1 - p)) return 'This junction is taken.';
-      if (S.settled.includes(j)) return 'The coin gave this junction to the other player.';
+      if (S.settled.includes(j)) return 'A duel gave this junction to the other player.';
       res = 'same';
     }
     const up = faceUp(S);
     const near = neighbours(j).filter(n => up[n]);
-    if (!Object.keys(up).length) { if (!START.has(j)) return 'The first stones go on the middle junction or next to it.'; }
+    if (!Object.keys(up).length) {
+      // First round: the first stone goes on the middle junction or next to it; the second
+      // touches the first (or lies on it: a same-junction conflict).
+      const first = S.tiles.find(t => t.down && t.own === 1 - p);
+      if (first) { if (first.at !== j && !neighbours(first.at).includes(j)) return 'The second stone must touch the first.'; }
+      else if (!START.has(j)) return 'The first stone goes on the middle junction or next to it.';
+    }
     else if (!near.length) return 'A stone must touch a face-up stone.';
     if (near.filter(n => beats(up[n].k, k)).length >= SAFE) return 'It could be captured right away.';
     return res;
@@ -285,13 +291,18 @@
     S.note = 'Both chose the same junction. Both lay again.';
   }
 
-  // Same junction, coin called: the coin gives it to one player; the other lays again.
-  function spotCoin(S) {
-    const w = coin(), l = 1 - w;
+  // Same junction, duel called: the winner keeps the junction; the other lays again, elsewhere.
+  function spotDuel(S) {
+    S.duel = { picks: [null, null], shown: null, ties: 0, win: null, for: 'spot' };
+    S.phase = 'duel';
+    duelStuck(S);
+  }
+  function spotWin(S, w, how) {
+    const l = 1 - w;
     toHand(S, l);
     S.settled.push(S.spot);
     S.phase = 'place'; S.spot = null;
-    S.note = `Coin: the junction goes to ${P(w)}. ${P(l)} lays again.`;
+    S.note = `${how}: the junction goes to ${P(w)}. ${P(l)} lays again.`;
     if (!canPlace(S, l)) end(S, `Both lose. ${P(l)} has no legal placement.`, 'none');
   }
 
@@ -367,10 +378,10 @@
   // kind on both sides: again. Only if that cannot end (each hand holds just that one kind), or a
   // hand is empty, the coin decides.
   //   duel: { picks: [kind or null, kind or null], shown: [k0, k1] last pair or null,
-  //           ties: number of ties, win: winner or null }
+  //           ties: number of ties, win: winner or null, for: 'stone' or 'spot' (a same-junction duel) }
   const kindsOf = (S, p) => [...new Set(handOf(S, p).map(t => t.k))];
   function contestDuel(S) {
-    S.duel = { picks: [null, null], shown: null, ties: 0, win: null };
+    S.duel = { picks: [null, null], shown: null, ties: 0, win: null, for: 'stone' };
     S.phase = 'duel';
     duelStuck(S);
   }
@@ -395,8 +406,9 @@
     duelEnd(S, beats(a, b) ? 0 : 1, 'Duel');
   }
   function duelEnd(S, w, how) {
-    const t = S.tiles[S.contested[0]];
     S.duel.win = w;
+    if (S.duel.for === 'spot') { spotWin(S, w, how); return; }
+    const t = S.tiles[S.contested[0]];
     S.log.push(`${how}: ${GLYPH[t.k]} ${NAME[t.k]} to ${P(w)}.`);
     capture(S, t, w);
     S.contested = [];
@@ -439,6 +451,7 @@
   // Placements of player p that need no conflict: [stone index, junction].
   function plainMoves(S, p) {
     const up = faceUp(S), empty = !Object.keys(up).length;
+    const first = empty && S.tiles.find(t => t.down && t.own === 1 - p);   // first round, other stone laid
     const taken = new Set(S.tiles.filter(t => t.at[0] !== 'h').map(t => t.at));
     const kinds = new Map();                       // one stone per kind is enough
     S.tiles.forEach((t, i) => { if (t.at === 'h' + p && !kinds.has(t.k)) kinds.set(t.k, i); });
@@ -446,7 +459,7 @@
     for (const j of spotsOf(S.R)) {
       if (taken.has(j)) continue;
       const near = neighbours(j).filter(n => up[n]);
-      if (empty ? !START.has(j) : !near.length) continue;
+      if (empty ? (first ? !neighbours(first.at).includes(j) : !START.has(j)) : !near.length) continue;
       for (const [k, i] of kinds)
         if (near.filter(n => beats(up[n].k, k)).length < SAFE) out.push([i, j]);
     }
@@ -531,7 +544,7 @@
      (S.phase === 'duel' && S.duel.picks[p] === null));
 
   // The bot acts whenever it has something to do. It lays first in each round (its junction
-  // shows, its stone does not), claims everything it can, and never calls the coin.
+  // shows, its stone does not), claims a random shared capture, and never calls a duel.
   function botStep() {
     if (!botOn || thinking || S.phase === 'over') return;
     if (S.phase === 'duel' && S.duel.picks[BP] === null) {   // a random kind from its hand
@@ -559,16 +572,16 @@
   const close = () => { view = null; sel = null; draft = []; };
   const HP = 1;   // the human against the bot (lower hand)
 
-  // A stone of radius s at (x, y). Face up: main symbol, and below it, smaller, the three it beats.
+  // A stone of radius s at (x, y). Face up: main symbol in the centre, and below it, small, the three it beats.
   // tint: player whose colour it carries (last round), or null. Face down: the back, in that colour.
   function stone(k, x, y, s, tint, faceDown) {
     if (faceDown)
       return `<circle cx="${x}" cy="${y}" r="${s}" fill="var(--p${tint}back)" stroke="var(--p${tint})" stroke-width="${s * .1}" pointer-events="none"/>`;
     let h = `<circle cx="${x}" cy="${y}" r="${s}" pointer-events="none" fill="var(--${tint === null ? 'stone' : 'p' + tint + 'tint'})"` +
             (tint === null ? '' : ` stroke="var(--p${tint})" stroke-width="${s * .12}"`) + '/>';
-    h += `<text x="${x}" y="${y - s * .2}" font-size="${s * 1.05}">${GLYPH[k]}</text>`;
+    h += `<text x="${x}" y="${y}" font-size="${s * .95}">${GLYPH[k]}</text>`;
     beaten(k).forEach((b, i) => {
-      h += `<text x="${x + (i - 1) * s * .42}" y="${y + s * .52}" font-size="${s * .44}">${GLYPH[b]}</text>`;
+      h += `<text x="${x + (i - 1) * s * .36}" y="${y + s * .66}" font-size="${s * .34}">${GLYPH[b]}</text>`;
     });
     return h;
   }
@@ -586,7 +599,7 @@
     if (botOn && view === null && S.phase !== 'over' && mayOpen(HP)) view = HP;   // no need to open the hand
     const R = S.R, spots = spotsOf(R), inBoard = new Set(spots);
     const up = faceUp(S);
-    const W = R + .55, Hh = R * Q3 / 2 + .55;
+    const W = R + .48, Hh = R * Q3 / 2 + .48;   // just room for the outer stones
     svg.setAttribute('viewBox', `${-W} ${-Hh} ${2 * W} ${2 * Hh}`);
 
     // Flower of life: one leaf (two arcs of radius 1) between every two neighbouring junctions.
@@ -622,7 +635,7 @@
     for (const t of S.tiles) {
       if (t.at[0] === 'h') continue;
       const [x, y] = centre(t.at);
-      if (t.down && S.phase === 'spot' && t.at === S.spot && t.own === 1) {
+      if (t.down && S.spot && t.at === S.spot && t.own === 1) {
         h += `<path d="M${x} ${y - SR}A${SR} ${SR} 0 0 1 ${x} ${y + SR}Z" fill="var(--p1back)" stroke="var(--p1)" stroke-width="${SR * .1}" pointer-events="none"/>`;
         continue;
       }
@@ -716,8 +729,8 @@
     if (S.over) {
       s = colour(S.over);
     } else if (S.phase === 'spot') {
-      s = 'Both chose the same junction<span>leave it: both take their stones back and lay again; or call the coin</span>';
-      act = '<button data-a="spotLeave">Both lay again</button><button data-a="spotCoin">Call the coin</button>';
+      s = 'Both chose the same junction<span>leave it: both take their stones back and lay again; or duel for it</span>';
+      act = '<button data-a="spotLeave">Both lay again</button><button data-a="spotDuel">Duel</button>';
     } else if (S.phase === 'claim') {
       if (view !== null) {
         s = `${col(view, P(view))} claims` +
@@ -763,7 +776,7 @@
     const a = b.dataset.a;
     push();
     if (a === 'confirm') { claim(S, view, draft.length ? draft[0] : null); close(); }
-    else ({ spotLeave, spotCoin, contestLeave, contestDuel })[a](S);
+    else ({ spotLeave, spotDuel, contestLeave, contestDuel })[a](S);
     render();
   });
 
