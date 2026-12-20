@@ -122,9 +122,10 @@
         gets it: both take their stones back, unseen, and lay again, unless one of them calls a
         duel. Then each shows one stone from their hand, in secret, at the same time; the stones
         stay in the hand. The stone that dominates the other wins the junction; the other player
-        lays again, elsewhere. The same kind on both sides: duel again. A player with an empty hand
-        loses the duel to one who still has stones. Only if both hands are empty, or the duel could
-        never end (each hand holds just that one kind), a coin decides.</li>
+        lays again, elsewhere. The same kind on both sides: both stones are used up for this duel
+        and laid aside, one pile per player, and both show again from the rest. A player with no
+        stone left to show loses the duel to one who still has one; if neither has one left, neither
+        gets the junction and both lay again.</li>
       <li><i>Capture -</i>
         After the stones are turned over, a stone whose balance is +2 or more is
         captured by a new stone that dominates it, and goes to that player's hand, to be played
@@ -239,7 +240,6 @@
   const handOf = (S, p) => S.tiles.filter(t => t.at === 'h' + p);
   const NAMES = ['Player 1', 'Player 2'];   // against the bot the page uses 'Bot' (upper hand) and 'Player'
   const P = p => NAMES[p];
-  const coin = () => (Math.random() < .5 ? 0 : 1);
 
   // Face-up stones on the board: junction -> stone.
   function faceUp(S) {
@@ -302,40 +302,48 @@
   }
 
   // Same junction, left as it is: both stones go back, both lay again.
-  function spotLeave(S) {
+  function spotLeave(S, why = 'Both chose the same junction.') {
     toHand(S, 0); toHand(S, 1);
     S.phase = 'place'; S.spot = null;
-    S.note = 'Both chose the same junction. Both lay again.';
+    S.note = `${why} Both lay again.`;
   }
 
-  // Same junction, duel called: each player shows one kind from their hand, in secret, at the
-  // same time; the stones stay in the hand. The kind that dominates the other wins the junction;
-  // the other player takes their stone back and lays again, elsewhere. The same kind on both
-  // sides: again. A player with an empty hand loses to one who still has stones. Only if both
-  // hands are empty, or the duel cannot end (each hand holds just that one kind), a coin decides.
-  //   duel: { picks: [kind or null, kind or null], shown: [k0, k1] last pair or null,
-  //           ties: number of ties, win: winner or null }
-  const kindsOf = (S, p) => [...new Set(handOf(S, p).map(t => t.k))];
+  // Same junction, duel called: each player shows one stone from their hand, in secret, at the
+  // same time; the stones stay in the hand. The stone that dominates the other wins the junction;
+  // the other player takes their laid stone back and lays again, elsewhere. The same kind on both
+  // sides: both stones are used up for this duel, and both show again from the rest. A player with
+  // no stone left to show loses to one who still has one. If neither has one left, neither gets
+  // the junction: both lay again, as if no duel had been called. The game uses no chance at all.
+  //   duel: { picks: [stone index or null, ...], shown: [k0, k1] last pair or null,
+  //           used: [[stone indices], [stone indices]] used up by ties, ties: [kinds],
+  //           win: winner or null }
+  const duelLeft = (S, p) => handOf(S, p).filter(t => !S.duel.used[p].includes(S.tiles.indexOf(t)));
   function spotDuel(S) {
-    S.duel = { picks: [null, null], shown: null, ties: 0, win: null };
+    S.duel = { picks: [null, null], shown: null, used: [[], []], ties: [], win: null };
     S.phase = 'duel';
     duelStuck(S);
   }
   function duelStuck(S) {
-    const a = kindsOf(S, 0), b = kindsOf(S, 1);
-    if (!a.length !== !b.length) { duelEnd(S, a.length ? 0 : 1, 'Duel (the other hand is empty)'); return true; }
-    const stuck = !a.length || (a.length === 1 && b.length === 1 && a[0] === b[0]);
-    if (stuck) duelEnd(S, coin(), 'Coin');
-    return stuck;
+    const a = duelLeft(S, 0).length, b = duelLeft(S, 1).length;
+    if (a && b) return false;
+    if (a || b) duelEnd(S, a ? 0 : 1, `Duel (${P(a ? 1 : 0)} has no stone left to show)`);
+    else spotLeave(S, 'The duel cannot be decided; neither gets the junction.');
+    return true;
   }
-  function duelPick(S, p, k) {
+  function duelPick(S, p, i) {
     const d = S.duel;
-    d.picks[p] = k;
+    d.picks[p] = i;
     if (d.picks.some(x => x === null)) return;
-    const [a, b] = d.picks;
+    const [a, b] = d.picks.map(x => S.tiles[x].k);
     d.shown = [a, b];
+    if (a === b) {                                       // tie: both stones used up, again
+      d.used[0].push(d.picks[0]); d.used[1].push(d.picks[1]);
+      d.ties.push(a);
+      d.picks = [null, null];
+      duelStuck(S);
+      return;
+    }
     d.picks = [null, null];
-    if (a === b) { d.ties++; duelStuck(S); return; }   // same kind: again
     duelEnd(S, beats(a, b) ? 0 : 1, 'Duel');
   }
   function duelEnd(S, w, how) {
@@ -530,8 +538,8 @@
     if (S.phase === 'duel') {
       const p = [0, 1].find(q => isBot(q) && S.duel.picks[q] === null);
       if (p === undefined) return;
-      const ks = kindsOf(S, p);
-      duelPick(S, p, ks[Math.floor(Math.random() * ks.length)]);
+      const left = duelLeft(S, p);
+      duelPick(S, p, S.tiles.indexOf(left[Math.floor(Math.random() * left.length)]));
       render();
       return;
     }
@@ -653,12 +661,22 @@
     if (d && (S.phase === 'duel' || d.win !== null)) {
       const DR = .36;
       for (const p of [0, 1]) {
-        const x = -W + .5, y = (p === 0 ? -1 : 1) * (Hh - .5);
-        h += `<text x="${x}" y="${y + (p === 0 ? .55 : -.55)}" font-size=".2" style="fill:var(--muted)">duel</text>`;
-        if (S.phase === 'duel' && d.picks[p] !== null) h += stone(0, x, y, DR, p, true);
-        else if (d.shown) h += stone(d.shown[p], x, y, DR, p, false) + (S.phase === 'duel' ? `<circle cx="${x}" cy="${y}" r="${DR}" fill="#000" opacity=".45" pointer-events="none"/>` : '');
-        else h += `<circle cx="${x}" cy="${y}" r="${DR}" fill="none" stroke="var(--p${p})" stroke-width=".03" stroke-dasharray=".08 .06" pointer-events="none"/>`;
+        const x = -W + .5, y0 = (p === 0 ? -1 : 1) * (Hh - .5);
+        h += `<text x="${x + .44}" y="${y0}" font-size=".2" style="fill:var(--muted);text-anchor:start">duel</text>`;
+        // Stones used up by ties, stacked: each tie shifts the pile a little towards the board
+        // centre, the newest on top.
+        const step = (p === 0 ? 1 : -1) * .16;
+        const pending = S.phase === 'duel';               // a next pick is due
+        const tied = d.ties;
+        tied.forEach((k, n) => { h += stone(k, x, y0 + n * step, DR, p, false); });
+        const y = y0 + tied.length * step;
+        if (pending && d.picks[p] !== null) h += stone(0, x, y, DR, p, true);
+        else if (!pending && d.shown) h += stone(d.shown[p], x, y, DR, p, false);
+        else if (pending && tied.length) {}               // the top of the pile waits for the next pick
+        else if (pending) h += `<circle cx="${x}" cy="${y}" r="${DR}" fill="none" stroke="var(--p${p})" stroke-width=".03" stroke-dasharray=".08 .06" pointer-events="none"/>`;
         if (d.win === p) h += `<circle cx="${x}" cy="${y}" r="${DR + .07}" fill="none" stroke="var(--gold2)" stroke-width=".06" pointer-events="none"/>`;
+        if (pending && tied.length && d.picks[p] === null)   // waiting for the next stone: dashed outline on top
+          h += `<circle cx="${x}" cy="${y}" r="${DR}" fill="#000" fill-opacity=".55" stroke="var(--p${p})" stroke-width=".03" stroke-dasharray=".08 .06" pointer-events="none"/>`;
       }
     }
     svg.innerHTML = h;
@@ -686,7 +704,8 @@
           continue;
         }
         const on = open && sel === i;
-        s += `<button ${open ? `data-t="${i}"` : 'tabindex="-1"'} aria-label="${NAME[t.k]}" aria-pressed="${on}"><svg viewBox="-1.12 -1.12 2.24 2.24">` +
+        const usedUp = S.phase === 'duel' && S.duel.used[p].includes(i);   // tied in this duel
+        s += `<button ${open && !usedUp ? `data-t="${i}"` : 'tabindex="-1"'} aria-label="${NAME[t.k]}${usedUp ? ', used up in this duel' : ''}" aria-pressed="${on}"${usedUp ? ' style="opacity:.3;cursor:default"' : ''}><svg viewBox="-1.12 -1.12 2.24 2.24">` +
              stone(t.k, 0, 0, .95, t.got ? p : null, false) +
              (on ? `<circle r="1.03" fill="none" stroke="var(--p${p})" stroke-width=".14"/>` : '') +
              `</svg></button>`;
@@ -703,7 +722,7 @@
       act = '<button data-a="spotLeave">Both lay again</button><button data-a="spotDuel">Duel</button>';
     } else if (S.phase === 'duel') {
       const who = [0, 1].filter(p => S.duel.picks[p] === null);
-      s = 'Duel' + (S.duel.ties ? ` · tie${S.duel.ties > 1 ? ' ×' + S.duel.ties : ''}, again` : '') +
+      s = 'Duel' + (S.duel.ties.length ? ` · tie${S.duel.ties.length > 1 ? ' ×' + S.duel.ties.length : ''}, again with the rest` : '') +
           `<span>${view !== null ? 'click the stone to show; it stays in your hand'
                                  : who.map(p => P(p)).join(' and ') + ' to choose a stone from the hand, in secret'}</span>`;
       s = colour(s);
@@ -763,7 +782,7 @@
         close(); view = p;
       } else if (S.phase === 'duel') {
         const b = e.target.closest('[data-t]');
-        if (b) { push(); duelPick(S, p, S.tiles[+b.dataset.t].k); close(); }
+        if (b && !S.duel.used[p].includes(+b.dataset.t)) { push(); duelPick(S, p, +b.dataset.t); close(); }
         else close();
       } else if (S.phase === 'place') {
         const b = e.target.closest('[data-t]');
