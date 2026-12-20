@@ -8,7 +8,7 @@ Prototype. Rules are WIP.
 
 Rock-Paper-Scissors is the smallest 1-paradoxical tournament. The smallest 2-paradoxical tournament has 7 types and comes from the Fano-plane.
 
-This game is using this 7 type RPS idea with hexagonal tiles placed beside each other (similar to HIVE). Player each get a full set. They place simultaneously with the type hidden and then reveal. Placed tiles belong to no player. It is possible to capture tiles when dominated by three neighbors. However runs out of tiles first looses. When player actions conflict they can enter a RPS style duel to decide.
+This game is using this 7 type RPS idea with hexagonal tiles placed beside each other (similar to HIVE). Each player gets a full set. They place simultaneously with the type hidden and then reveal. Placed tiles belong to no player. It is possible to capture tiles when dominated by its neighbors. However runs out of tiles first looses. When player actions conflict they can enter a RPS style duel to decide.
 
 This game has no turns and tries to minimize the use of randomness, such that there is no first player advantage for any player and no randomness to skew the result. It therefore depends on skill only. However this strategy requires recursive modeling between the players, so it is undecidable in some cases.
 
