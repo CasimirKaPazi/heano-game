@@ -58,6 +58,11 @@
     #act button { border-color: var(--gold); }
     .ctl button:hover         { border-color: var(--muted); }
     .ctl button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    /* View helpers: toggle buttons, gold border while on */
+    #viewbar { margin-top: -18px; }
+    #viewbar span { align-self: center; font-size: 14px; color: var(--muted); }
+    #viewbar button { min-height: 36px; font-size: 14px; color: var(--muted); }
+    #viewbar button[aria-pressed="true"] { border-color: var(--gold); color: var(--ink); }
 
     .rules summary { list-style: none; display: flex; align-items: center; gap: 16px; cursor: pointer;
                      font-size: 22px; padding: 6px 0; user-select: none; }
@@ -89,6 +94,7 @@
     <button id="new">New game</button>
     <button id="mode">Opponent: human</button>
   </div>
+  <div class="ctl" id="viewbar"></div>
 
   <details class="rules" open>
     <summary>Rules</summary>
@@ -141,6 +147,16 @@
         both placed their last stones in the same round, both win. If a player has no legal
         placement, both lose.</li>
     </ol>
+    <p>View helpers, under the buttons, switch markings on and off (remembered in this browser):
+      Balance, Prey and Arrows are the everyday ones and on at first. The graph helpers read the
+      stones on the board as a directed graph, with an arrow from each stone to every neighbour it
+      dominates. Components gives stones that can all reach each other along arrows (strongly
+      connected) a shared coloured halo. Top &amp; bottom marks components that receive no arrow
+      from outside (▲) or send none out (▼); ◆ for one that does neither. 3-cycles tints small
+      triangles of three stones that dominate each other in a circle, and shows in the middle the
+      one outside kind that dominates all three (▲, blue) or that all three dominate (▼, amber).
+      Cycle lengths lists, in a small column at the left edge of each stone, the lengths of all
+      loops of arrows it lies on.</p>
     <p>Each stone on the board shows its balance above its symbol (zero is not shown); a stone at
       +2 or more, which a new stone that dominates it would capture, has a dashed gold ring.</p>
     <p>On one screen: both hands are hidden. A player clicks their hand to open it while the other
@@ -428,6 +444,74 @@
 </script>
 
 <!-- ===== Bot (no drawing) ===== -->
+<!-- ===== Graph analysis of the board (no drawing) ===== -->
+<script id="graph">
+  // The face-up stones and the arrows between neighbours form a directed graph: an arrow from a
+  // stone to each neighbour it dominates. graphOf(up) works out:
+  //   out[j]     junctions the stone on j has arrows to
+  //   comp[j]    its strongly connected component (index into comps); comps: lists of junctions.
+  //              Stones in one component can all reach each other along arrows.
+  //   top[c]     component c receives no arrow from outside it (a top of the hierarchy)
+  //   bottom[c]  component c sends no arrow outside it (a bottom of the hierarchy)
+  //   tris       3-cycles on small triangles of three neighbouring stones:
+  //              { js, master: kind that dominates all three or null, victim: kind all three dominate or null }
+  //              (each 3-cycle of kinds has exactly one of the two)
+  //   lens[j]    the lengths of the simple cycles (no junction twice) the stone on j lies on
+  function graphOf(up) {
+    const js = Object.keys(up);
+    const out = {};
+    for (const j of js) out[j] = neighbours(j).filter(n => up[n] && beats(up[j].k, up[n].k));
+
+    // Strongly connected components: j and n share one if each reaches the other.
+    const reach = {};
+    for (const j of js) {
+      const seen = new Set([j]), stack = [j];
+      while (stack.length) for (const n of out[stack.pop()]) if (!seen.has(n)) { seen.add(n); stack.push(n); }
+      reach[j] = seen;
+    }
+    const comp = {}, comps = [];
+    for (const j of js) {
+      if (j in comp) continue;
+      const c = js.filter(n => reach[j].has(n) && reach[n].has(j));
+      for (const n of c) comp[n] = comps.length;
+      comps.push(c);
+    }
+    const top = comps.map(() => true), bottom = comps.map(() => true);
+    for (const j of js) for (const n of out[j]) if (comp[j] !== comp[n]) { bottom[comp[j]] = false; top[comp[n]] = false; }
+
+    // 3-cycles on triangles
+    const tris = [], done = new Set();
+    for (const a of js) for (const b of out[a]) for (const c of out[b]) {
+      if (!out[c].includes(a)) continue;
+      const key = [a, b, c].sort().join('|');
+      if (done.has(key)) continue;
+      done.add(key);
+      const ks = [a, b, c].map(x => up[x].k);
+      const all = f => [0, 1, 2, 3, 4, 5, 6].find(x => ks.every(k => f(x, k)));
+      const m = all((x, k) => beats(x, k)), v = all((x, k) => beats(k, x));
+      tris.push({ js: [a, b, c], master: m === undefined ? null : m, victim: v === undefined ? null : v });
+    }
+
+    // Cycle lengths: walk every simple cycle once, from its first junction in a fixed order.
+    const order = new Map(js.map((j, i) => [j, i]));
+    const lens = {};
+    for (const j of js) lens[j] = new Set();
+    for (const start of js) {
+      const path = [start], on = new Set([start]);
+      const walk = a => {
+        for (const n of out[a]) {
+          if (n === start) { for (const x of path) lens[x].add(path.length); continue; }
+          if (on.has(n) || order.get(n) < order.get(start)) continue;
+          path.push(n); on.add(n); walk(n); on.delete(n); path.pop();
+        }
+      };
+      walk(start);
+    }
+    return { out, comp, comps, top, bottom, tris, lens };
+  }
+</script>
+
+
 <script id="bot">
   // The bot plays without peeking: both hands can be worked out from what has been seen
   // (each player starts with one stone of every kind; every placement and capture is public),
@@ -506,6 +590,34 @@
   let S = fresh(RADIUS);
   let view = null;     // whose hand is open (0 or 1), or null: both hands are hidden
   let sel = null;      // index of the selected stone in the open hand, or null
+  // View helpers. The first three are on by default; the graph helpers are off.
+  // Remembered in this browser when possible.
+  const HELPERS = [
+    ['balance', 'Balance',       true,  'the balance above each symbol'],
+    ['prey',    'Prey',          true,  'the three kinds a stone dominates, below its symbol'],
+    ['arrows',  'Arrows',        true,  'a tooth between two stones, from the one that dominates to the one dominated'],
+    ['comps',   'Components',    false, 'strongly connected components: stones that can all reach each other along arrows'],
+    ['levels',  'Top & bottom',  false, 'components that receive no arrow from outside (▲) or send none out (▼)'],
+    ['tris',    '3-cycles',      false, '3-cycles on small triangles, with the kind that dominates them all or that they all dominate'],
+    ['lens',    'Cycle lengths', false, 'the lengths of all cycles each stone lies on'],
+  ];
+  const show = {};
+  for (const [key, , on] of HELPERS) show[key] = on;
+  try { Object.assign(show, JSON.parse(localStorage.getItem('heano-view') || '{}')); } catch (e) {}
+  function viewbar() {
+    document.getElementById('viewbar').innerHTML = '<span>Show:</span>' + HELPERS.map(([key, label, , what]) =>
+      `<button data-v="${key}" aria-pressed="${show[key]}" title="${what}">${label}</button>`).join('');
+  }
+  document.getElementById('viewbar').addEventListener('click', e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    show[b.dataset.v] = !show[b.dataset.v];
+    try { localStorage.setItem('heano-view', JSON.stringify(show)); } catch (e) {}
+    viewbar();
+    render();
+  });
+  viewbar();
+
   let hist = [];      // earlier states, for Undo
   let future = [];    // undone states, for Redo; a new action clears them
   let msg = '';        // one-off message (why a placement is not allowed)
@@ -570,11 +682,12 @@
     let h = `<circle cx="${x}" cy="${y}" r="${s}" pointer-events="none" fill="var(--${tint === null ? 'stone' : 'p' + tint + 'tint'})"` +
             (tint === null ? '' : ` stroke="var(--p${tint})" stroke-width="${s * .12}"`) + '/>';
     h += `<text x="${x}" y="${y}" font-size="${s * .95}">${GLYPH[k]}</text>`;
-    if (bal)   // balance, above the symbol; zero is left out
+    if (bal && show.balance)   // balance, above the symbol; zero is left out
       h += `<text x="${x}" y="${y - s * .68}" font-size="${s * .34}" style="font-family:Georgia,serif">${bal > 0 ? '+' : '−'}${Math.abs(bal)}</text>`;
-    beaten(k).forEach((b, i) => {
-      h += `<text x="${x + (i - 1) * s * .36}" y="${y + s * .66}" font-size="${s * .34}">${GLYPH[b]}</text>`;
-    });
+    if (show.prey)
+      beaten(k).forEach((b, i) => {
+        h += `<text x="${x + (i - 1) * s * .36}" y="${y + s * .66}" font-size="${s * .34}">${GLYPH[b]}</text>`;
+      });
     return h;
   }
 
@@ -622,8 +735,38 @@
            `<text x="${x}" y="${y}" font-size=".3" style="fill:var(--p${g.by})">${GLYPH[g.k]}</text>`;
     }
 
-    // Stones. Two face-down stones on one junction (a same-junction conflict): split in half.
     const SR = .41;
+    const G = (show.comps || show.levels || show.tris || show.lens) ? graphOf(up) : null;
+    const HUES = ['#6c91c9', '#b07cc6', '#5fb3a8', '#d0a15a', '#8f8fd6', '#c27c9a', '#7fb0d8', '#a9a45c'];
+    const hue = c => HUES[c % HUES.length];
+
+    // Components (behind the stones): stones of one component of two or more share a coloured halo,
+    // joined along the arrows inside it.
+    if (G && show.comps) {
+      const big = G.comps.map(c => c.length > 1);
+      let n = 0;
+      const col = G.comps.map((c, i) => big[i] ? hue(n++) : null);
+      for (const j in up) {
+        const c = G.comp[j];
+        if (!big[c]) continue;
+        const [x, y] = centre(j);
+        for (const m of G.out[j]) if (G.comp[m] === c) {
+          const [x2, y2] = centre(m);
+          h += `<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${col[c]}" stroke-width=".22" stroke-linecap="round" opacity=".55" pointer-events="none"/>`;
+        }
+        h += `<circle cx="${x}" cy="${y}" r="${SR + .09}" fill="${col[c]}" opacity=".55" pointer-events="none"/>`;
+      }
+    }
+    // 3-cycles (behind the stones): a tinted triangle; cool for a cycle that a fourth kind
+    // dominates (its master), warm for one that dominates a fourth kind (its victim).
+    if (G && show.tris)
+      for (const t of G.tris) {
+        const pts = t.js.map(centre);
+        const warm = t.victim !== null;
+        h += `<polygon points="${pts.map(p => p.join(',')).join(' ')}" fill="${warm ? '#d0a15a' : '#6c91c9'}" fill-opacity=".38" stroke="${warm ? '#d0a15a' : '#6c91c9'}" stroke-width=".03" pointer-events="none"/>`;
+      }
+
+    // Stones. Two face-down stones on one junction (a same-junction conflict): split in half.
     for (const t of S.tiles) {
       if (t.at[0] === 'h') continue;
       const [x, y] = centre(t.at);
@@ -642,8 +785,39 @@
     for (const j in up)
       if (sink(S, up, j)) h += ring(j, SR + .05, ['var(--gold2)'], .035, true);
 
+    // Graph marks on the stones
+    if (G) {
+      // 3-cycles: in the middle of the triangle, the outside kind: ▲ over it for the master that
+      // dominates all three, ▼ for the victim all three dominate
+      if (show.tris)
+        for (const t of G.tris) {
+          const pts = t.js.map(centre);
+          const cx = (pts[0][0] + pts[1][0] + pts[2][0]) / 3, cy = (pts[0][1] + pts[1][1] + pts[2][1]) / 3;
+          const k = t.master !== null ? t.master : t.victim;
+          h += `<circle cx="${cx}" cy="${cy}" r=".16" fill="#000" stroke="${t.master !== null ? '#6c91c9' : '#d0a15a'}" stroke-width=".02" pointer-events="none"/>` +
+               `<text x="${cx}" y="${cy}" font-size=".19" style="fill:var(--ink)">${GLYPH[k]}</text>` +
+               `<text x="${cx}" y="${cy + (t.master !== null ? -.21 : .21)}" font-size=".1" style="fill:${t.master !== null ? '#6c91c9' : '#d0a15a'}">${t.master !== null ? '▲' : '▼'}</text>`;
+        }
+      for (const j in up) {
+        const [x, y] = centre(j), c = G.comp[j];
+        // top or bottom of the hierarchy: a mark at the upper right of the stone
+        if (show.levels && (G.top[c] || G.bottom[c])) {
+          const m = G.top[c] && G.bottom[c] ? '◆' : G.top[c] ? '▲' : '▼';
+          h += `<text x="${x + SR * .62}" y="${y - SR * .62}" font-size=".15" style="fill:${G.top[c] && !G.bottom[c] ? '#6c91c9' : G.bottom[c] && !G.top[c] ? '#d0a15a' : 'var(--muted)'}">${m}</text>`;
+        }
+        // cycle lengths: a small column at the left edge of the stone, shortest on top
+        if (show.lens && G.lens[j].size) {
+          const l = [...G.lens[j]].sort((a, b) => a - b);
+          l.forEach((n, i) => {
+            h += `<text x="${x - SR * .7}" y="${y + (i - (l.length - 1) / 2) * .1}" font-size=".095" style="fill:#4a4a8a;font-family:Georgia,serif">${n}</text>`;
+          });
+        }
+      }
+    }
+
     // Beats-marks: a tooth between two stones, pointing from the winner to the loser
     for (const j in up) {
+      if (!show.arrows) break;
       const [x, y] = centre(j);
       for (const n of neighbours(j)) {
         if (!up[n] || !beats(up[j].k, up[n].k)) continue;
